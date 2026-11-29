@@ -1,23 +1,24 @@
-# Watch Together 文档索引
+# Watch Together 文档
 
-普通用户从[项目说明](../README.md)开始。开发与维护按下面入口查找；当前状态只在排期页集中维护，历史过程不作为当前待办。
+## 使用与排错
 
-| 要查什么 | 入口 |
+| 想查什么 | 在哪看 |
 | --- | --- |
-| 当前交付、下一步与待确认事项 | [当前排期](development-roadmap.md) |
-| 版本说明与下载 | [发布日志](releases/README.md) |
-| 真实验收范围与未验证项 | [客户端兼容性](client-compatibility.md) |
-| 运行时结构与实现边界 | [架构](architecture.md)、[技术文档](technical.md) |
-| 长期方向与延期决策 | [路线图](roadmap.md) |
-| 发布哈希、CI、故障调查 | [维护记录索引](maintenance/README.md) |
-| 历史设计、技术决策与兼容性记录 | [历史资料索引](history/README.md) |
-| 已证实的约束与架构决策 | [经验主题导航](lessons-learned.md)、[ADR](adr/README.md) |
+| 下载、安装和第一次同播 | [中文 README](../README.md) · [English README](../README.en.md) |
+| 房间、邀请码、更新、语言和排错 | [使用指南](user-guide.md#中文) · [User guide](user-guide.md#english) |
+| 客户端限制与验证范围 | [客户端兼容性](client-compatibility.md) |
+| 版本变化与下载 | [发布日志](releases/README.md) |
 
-## 开发与发布规则
+## 开发与维护
 
-- [AGENTS](../AGENTS.md)、[PR Stack 工作流](pr-stack-workflow.md)、[模型与任务 Tier](ai-model-policy.md)。
-- [验证与交接](validation-and-handoff.md)、[浏览器测试](../tests/ui/README.md)、[诊断日志](handoff-diagnostics.md)。
-- [版本规则](versioning.md)、[审核式发布请求](release-requests.md)；构建和手动签名发布入口见[技术文档](technical.md)。
-- [协作与发布规则审视](maintenance/rules-review-2026-11.md)：规则来源、保留理由和待决建议。
+- [翻译贡献](translations.md) · [当前排期](development-roadmap.md) · [路线图](roadmap.md)
+- [架构](architecture.md) · [技术文档](technical.md) · [诊断日志](handoff-diagnostics.md)
+- [验证与交接](validation-and-handoff.md) · [浏览器测试](../tests/ui/README.md)
+- [协作规则](../AGENTS.md) · [PR Stack](pr-stack-workflow.md) · [模型与任务 Tier](ai-model-policy.md)
+- [版本规则](versioning.md) · [发布请求](release-requests.md)
 
-维护记录注明源码版本、可复现检查和验证范围。设计决策更新路线图或 ADR，客户端观察更新兼容性记录。服务器地址、私人部署记录和本机路径保存在仓库外。
+## 历史与取证
+
+[维护及发布核验](maintenance/README.md) · [历史方案](history/README.md) · [架构决策](adr/README.md) · [已验证经验](lessons-learned.md) · [图片来源与许可](images/README.md)
+
+历史报告用于追溯，不是当前待办。私人部署记录和服务器信息不进入公开文档。
