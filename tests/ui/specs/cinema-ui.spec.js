@@ -28,7 +28,7 @@ async function noBackdrop(page) {
   await expect(page.locator('.wt-roomBackdrop')).not.toHaveAttribute('src', /.+/);
 }
 async function selectView(page, suffix) {
-  await page.locator('.headerMiddle a[href*="WatchTogether' + suffix + 'V39"]').click();
+  await page.locator('.headerMiddle a[href*="WatchTogether' + suffix + 'V43"]').click();
   await expect(page.locator('.tabs-viewmenubar')).toHaveCount(1);
 }
 
@@ -128,9 +128,9 @@ test('诊断导出不含图片标识与URL', async ({ page }) => {
   await refresh(page, true);
   await hasBackdrop(page);
   await page.locator('[data-act="diagnostics"]').click();
-  await expect(page.locator('.wt-diagnosticToolbar')).toBeVisible();
+  await expect(page.locator('.wt-diagnosticTools')).toBeVisible();
   const downloadPromise = page.waitForEvent('download');
-  await page.locator('.wt-diagnosticToolbar button').click();
+  await page.locator('[data-action=exportDiagnostics]').click();
   const download = await downloadPromise;
   const text = fs.readFileSync(await download.path(), 'utf8');
   expect(text).not.toContain('private-parent-marker');
@@ -149,9 +149,7 @@ for (const theme of ['light', 'dark']) {
     await page.screenshot({ path: path.join(artifacts, `invite-${theme}.png`), fullPage: true });
     await selectView(page, 'Settings');
     await expect(page.locator('#wtConfigSection')).toBeVisible();
-    await expect(page.locator('#wtGitHubTokenSection')).toBeVisible();
     await expect(page.locator('#wtAboutSection')).toBeVisible();
-    await expect(page.locator('#wtGitHubToken')).toHaveValue('');
     await page.screenshot({ path: path.join(artifacts, `settings-${theme}.png`), fullPage: true });
     await page.setViewportSize({ width: 390, height: 1000 });
     for (const suffix of ['Rooms', 'Invite', 'Settings']) {

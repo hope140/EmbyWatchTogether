@@ -23,7 +23,7 @@ namespace Emby.Plugins.WatchTogether.Tests
                 Assert.Equal("release-key-1", manifest.KeyId);
                 Assert.Equal("v1.2.3.4", manifest.Tag);
                 Assert.Equal("1.2.3.4", manifest.Version);
-                Assert.Equal(GitHubReleaseClient.AssetName, manifest.AssetName);
+                Assert.Equal("Emby.Plugins.WatchTogether.dll", manifest.AssetName);
                 Assert.Equal(fixture.AssetBytes.Length, manifest.Size);
             }
         }
@@ -113,7 +113,7 @@ namespace Emby.Plugins.WatchTogether.Tests
             using (var fixture = SignedFixture.Create())
             {
                 fixture.WriteManifest(fixture.ManifestText.Replace(
-                    "assetName=" + GitHubReleaseClient.AssetName,
+                    "assetName=" + "Emby.Plugins.WatchTogether.dll",
                     replacement));
 
                 Assert.Throws<ReleaseValidationException>(() => fixture.Verify());
@@ -198,7 +198,7 @@ namespace Emby.Plugins.WatchTogether.Tests
                 AssetBytes = assetBytes;
                 ManifestPath = Path.Combine(directory, "release.manifest");
                 SignaturePath = Path.Combine(directory, "release.manifest.sig");
-                AssetPath = Path.Combine(directory, GitHubReleaseClient.AssetName);
+                AssetPath = Path.Combine(directory, "Emby.Plugins.WatchTogether.dll");
 
                 var publicParameters = signingKey.ExportParameters(false);
                 Verifier = new ReleaseSignatureVerifier(
@@ -237,7 +237,7 @@ namespace Emby.Plugins.WatchTogether.Tests
                     "keyId=" + keyId,
                     "tag=v1.2.3.4",
                     "version=1.2.3.4",
-                    "assetName=" + GitHubReleaseClient.AssetName,
+                    "assetName=" + "Emby.Plugins.WatchTogether.dll",
                     "size=" + assetBytes.Length,
                     "sha256=" + hash);
                 return new SignedFixture(

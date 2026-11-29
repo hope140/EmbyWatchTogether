@@ -45,7 +45,7 @@ const actions = [
 ];
 
 async function navigate(page, route) {
-  await page.locator('.tabs-viewmenubar a[href*="WatchTogether' + route + 'V39"]').click();
+  await page.locator('.tabs-viewmenubar a[href*="WatchTogether' + route + 'V43"]').click();
   await expect(page.locator('#wtRooms')).toHaveAttribute('aria-busy', 'false');
 }
 
@@ -117,16 +117,14 @@ test('旧诊断面板迟到的展开事件不能重新读取或展开新页面�
   await page.goto('/?scenario=active&theme=light');
   await expect(page.locator('.wt-roomCard')).toHaveCount(1);
   await page.evaluate(() => {
-    window.__wtFixture.oldDetails = document.querySelector('.wt-diagnostics');
+    window.__wtFixture.oldDiagnosticButton = document.querySelector('[data-act=diagnostics]');
   });
   await navigate(page, 'Invite');
   await navigate(page, 'Rooms');
   await expect(page.locator('.wt-diagnostics')).toBeHidden();
   const before = await page.evaluate(() => window.__wtFixture.apiCalls.filter(x => x.path.endsWith('/Diagnostics')).length);
   await page.evaluate(async () => {
-    const oldDetails = window.__wtFixture.oldDetails;
-    oldDetails.open = true;
-    oldDetails.dispatchEvent(new Event('toggle'));
+    window.__wtFixture.oldDiagnosticButton.click();
     await new Promise(resolve => setTimeout(resolve, 50));
   });
   expect(await page.evaluate(() => window.__wtFixture.apiCalls.filter(x => x.path.endsWith('/Diagnostics')).length)).toBe(before);

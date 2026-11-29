@@ -36,7 +36,7 @@ namespace Emby.Plugins.WatchTogether.Tests
             Directory.CreateDirectory(directory);
             var manifestPath = Path.Combine(directory, "release.manifest");
             var signaturePath = Path.Combine(directory, "release.manifest.sig");
-            var assetPath = Path.Combine(directory, GitHubReleaseClient.AssetName);
+            var assetPath = Path.Combine(directory, "Emby.Plugins.WatchTogether.dll");
             try
             {
                 File.WriteAllText(
@@ -45,7 +45,7 @@ namespace Emby.Plugins.WatchTogether.Tests
                     "keyId=untrusted\n" +
                     "tag=v1.2.3\n" +
                     "version=1.2.3\n" +
-                    "assetName=" + GitHubReleaseClient.AssetName + "\n" +
+                    "assetName=" + "Emby.Plugins.WatchTogether.dll" + "\n" +
                     "size=0\n" +
                     "sha256=" + new string('0', 64));
                 File.WriteAllText(signaturePath, "AAAA");

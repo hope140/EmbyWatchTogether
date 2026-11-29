@@ -37,8 +37,8 @@ namespace Emby.Plugins.WatchTogether.Tests
             Assert.Equal(expected, pages.Single(p => p.EnableInUserMenu).DisplayName);
             Assert.Equal("Watch Together", plugin.Name);
             Assert.Equal(Plugin.PluginId, plugin.Id);
-            Assert.Equal("Watch Together", pages.Single(p => p.Name == "WatchTogetherInviteV39").DisplayName);
-            Assert.Equal("Watch Together", pages.Single(p => p.Name == "WatchTogetherSettingsV39").DisplayName);
+            Assert.Equal("Watch Together", pages.Single(p => p.Name == "WatchTogetherInviteV43").DisplayName);
+            Assert.Equal("Watch Together", pages.Single(p => p.Name == "WatchTogetherSettingsV43").DisplayName);
         }
 
         [Fact]
@@ -68,9 +68,9 @@ namespace Emby.Plugins.WatchTogether.Tests
 #pragma warning disable SYSLIB0050
             var pages = ((Plugin)FormatterServices.GetUninitializedObject(typeof(Plugin))).GetPages().ToList();
 #pragma warning restore SYSLIB0050
-            Assert.Contains(pages, page => page.Name == "WatchTogetherRoomsV39");
-            Assert.Contains(pages, page => page.Name == "WatchTogetherInviteV39");
-            Assert.Contains(pages, page => page.Name == "WatchTogetherSettingsV39");
+            Assert.Contains(pages, page => page.Name == "WatchTogetherRoomsV43");
+            Assert.Contains(pages, page => page.Name == "WatchTogetherInviteV43");
+            Assert.Contains(pages, page => page.Name == "WatchTogetherSettingsV43");
             Assert.Equal(5, pages.Count);
             Assert.Single(pages, page => page.EnableInUserMenu);
             Assert.All(pages.Where(page => !page.Name.EndsWith(".js")), page =>
@@ -78,7 +78,7 @@ namespace Emby.Plugins.WatchTogether.Tests
             Assert.DoesNotContain(pages, page => page.Name == "WatchTogetherSettingsV7");
             Assert.DoesNotContain(pages, page => page.Name == "WatchTogetherSettingsV3");
             Assert.DoesNotContain(pages, page => page.Name == "WatchTogether");
-            Assert.Contains(pages, page => page.Name == "WatchTogetherNativeV39.js");
+            Assert.Contains(pages, page => page.Name == "WatchTogetherNativeV43.js");
             Assert.DoesNotContain(pages, page => page.Name == "WatchTogetherSettingsV3.js");
         }
 
@@ -105,7 +105,7 @@ namespace Emby.Plugins.WatchTogether.Tests
                 }
             }
 
-            var page = plugin.GetPages().Single(item => item.Name == "WatchTogetherRoomsV39");
+            var page = plugin.GetPages().Single(item => item.Name == "WatchTogetherRoomsV43");
             Assert.Equal("people", page.MenuIcon);
             Assert.False(page.EnableInMainMenu);
             Assert.True(page.EnableInUserMenu);
@@ -122,9 +122,9 @@ namespace Emby.Plugins.WatchTogether.Tests
             var script = ReadResource(typeof(Plugin).Assembly, "Emby.Plugins.WatchTogether.Configuration.WatchTogether.js");
             foreach (var route in new[] { "Rooms", "Invite", "Settings", "Admin", "Native" })
             {
-                var name = "WatchTogether" + route + "V39" + (route == "Native" ? ".js" : "");
+                var name = "WatchTogether" + route + "V43" + (route == "Native" ? ".js" : "");
                 Assert.Contains(name, names);
-                var previousKey = "WatchTogether" + route + "V35";
+                var previousKey = "WatchTogether" + route + "V40";
                 Assert.DoesNotContain(previousKey + (route == "Native" ? ".js" : ""), names);
                 Assert.DoesNotContain(previousKey, html);
                 Assert.DoesNotContain(previousKey, script);
@@ -151,47 +151,29 @@ namespace Emby.Plugins.WatchTogether.Tests
             var javascript = ReadResource(assembly, "Emby.Plugins.WatchTogether.Configuration.WatchTogether.js");
 
             Assert.Contains("data-bindheader=\"true\"", html);
-            Assert.Contains("data-controller=\"__plugin/WatchTogetherNativeV39.js\"", html);
+            Assert.Contains("data-controller=\"__plugin/WatchTogetherNativeV43.js\"", html);
             Assert.DoesNotContain("WatchTogetherSettingsV6", html);
             Assert.DoesNotContain("WatchTogetherSettingsV6", javascript);
             Assert.DoesNotContain("WatchTogetherSettingsV5", html);
             Assert.DoesNotContain("WatchTogetherSettingsV5", javascript);
-            Assert.DoesNotContain("WatchTogetherSettingsV4", html);
-            Assert.DoesNotContain("WatchTogetherSettingsV4", javascript);
+            Assert.DoesNotMatch(@"WatchTogetherSettingsV4(?![0-9])", html);
+            Assert.DoesNotMatch(@"WatchTogetherSettingsV4(?![0-9])", javascript);
             Assert.DoesNotContain("<h1>一起看</h1>", html);
             Assert.Contains("wtPauseOtherOnPlaybackStop", html);
             Assert.Contains("wtNotifyOtherOnPlaybackStop", html);
             Assert.Contains("wtNotifyOnSyncActions", html);
             Assert.Contains("同步操作时发送文字提示", html);
             Assert.Contains("显示房间操作与同步结果提示；停止提示单独设置。", html);
-            Assert.Contains("安装后重启 Emby 生效。", html);
             Assert.DoesNotContain("这些设置对整台服务器生效。", html);
             Assert.DoesNotContain("仅管理员可修改。", html);
-            Assert.Contains("wtUpdateChannel", html);
-            Assert.Contains("value=\"stable\"", html);
-            Assert.Contains("value=\"beta\"", html);
-            Assert.Contains("自动检查并安装所选通道的新版本；测试版通道也接收正式版。", html);
             Assert.Contains("aria-live=\"polite\"", html);
             Assert.Contains("wtSaveConfig", html);
-            Assert.Contains("wtGitHubToken", html);
-            Assert.Contains("type=\"password\"", html);
-            Assert.Contains("autocomplete=\"new-password\"", html);
-            Assert.Contains("placeholder=\"粘贴需要保存的 Token\"", html);
-            Assert.Contains("wtSaveGitHubToken", html);
-            Assert.Contains("wtClearGitHubToken", html);
-            Assert.Contains("aria-describedby=\"wtGitHubTokenHelp wtGitHubTokenStatus\"", html);
-            Assert.Contains("id=\"wtGitHubTokenSection\"", html);
-            Assert.Contains("如何获取 Token", html);
-            Assert.Contains("https://github.com/settings/personal-access-tokens/new", html);
+            Assert.DoesNotContain("wtUpdateChannel", html);
+            Assert.DoesNotContain("wtGitHubToken", html);
+            Assert.DoesNotContain("WatchTogether/GitHubToken", javascript);
             Assert.Contains("id=\"wtSaveConfig\" type=\"button\" class=\"raised button-submit\"", html);
-            Assert.Contains("id=\"wtSaveGitHubToken\" type=\"button\" class=\"raised button-submit\"", html);
-            Assert.Contains("id=\"wtClearGitHubToken\" type=\"button\" class=\"raised raised-outline\"", html);
             Assert.Contains("is=\"emby-checkbox\"", html);
             Assert.Contains("min-height: 44px", html);
-            Assert.Contains(".selectContainer.wt-updateSetting", html);
-            Assert.Contains(".wt-tokenStatus", html);
-            Assert.Contains(".wt-optional", html);
-            Assert.Contains("max-width: 40em", html);
             Assert.Contains("wtPluginVersion", html);
             Assert.Contains("wtRepositoryLink", html);
             Assert.Contains("--wt-text: var(--theme-text-color, hsla(var(--theme-text-color-hue, 204), var(--theme-text-color-saturation, 20%), var(--theme-text-color-lightness, 20%), var(--theme-text-color-alpha, 1)));", html);
@@ -207,7 +189,7 @@ namespace Emby.Plugins.WatchTogether.Tests
             Assert.DoesNotContain(".wt-page input::placeholder", html);
             Assert.DoesNotContain("#wtCreate:hover:not(:disabled)", html);
             Assert.DoesNotContain(".wt-roomActions button.wt-action--danger", html);
-            Assert.DoesNotContain(".wt-diagnosticToolbar button:hover:not(:disabled)", html);
+            Assert.DoesNotContain(".wt-diagnosticTools button:hover:not(:disabled)", html);
             Assert.Contains("background: var(--wt-card);", html);
             Assert.DoesNotContain("background: var(--wt-button) !important;", html);
             Assert.DoesNotContain("background: var(--wt-hover) !important;", html);
@@ -224,7 +206,6 @@ namespace Emby.Plugins.WatchTogether.Tests
             Assert.Contains("PauseOtherOnPlaybackStop", javascript);
             Assert.Contains("NotifyOtherOnPlaybackStop", javascript);
             Assert.Contains("NotifyOnSyncActions", javascript);
-            Assert.Contains("UpdateChannel", javascript);
             Assert.Contains("statusReasonMessages", javascript);
             Assert.Contains("server_unavailable", javascript);
             Assert.Contains("snapshot_unavailable", javascript);
@@ -271,17 +252,6 @@ namespace Emby.Plugins.WatchTogether.Tests
             Assert.DoesNotContain("_wtUpdateBusy", javascript);
             Assert.Contains("dataType: 'json'", javascript);
             Assert.Contains("setAdminVisibility", javascript);
-            Assert.Contains("WatchTogether/GitHubToken", javascript);
-            Assert.Contains("loadGitHubTokenStatus", javascript);
-            Assert.Contains("clearGitHubTokenInput", javascript);
-            Assert.Contains("function setGitHubTokenBusy(page, isBusy, operation)", javascript);
-            Assert.Contains("setGitHubTokenBusy(page, true, 'save')", javascript);
-            Assert.Contains("setGitHubTokenBusy(page, true, 'clear')", javascript);
-            Assert.Contains("只有管理员可以查看和修改 Token", javascript);
-            Assert.Contains("_wtGitHubTokenCanClear", javascript);
-            Assert.Contains("page._wtGitHubTokenReady = true", javascript);
-            Assert.Contains("Token 状态读取失败，可尝试清除后重新配置", javascript);
-            Assert.DoesNotContain("_wtPluginConfiguration.GitHubToken", javascript);
             Assert.Contains("wtRoomsHeading", html);
             Assert.Contains(">直接创建房间</h2>", html);
             Assert.DoesNotContain(">1. 创建房间</h2>", html);
@@ -322,14 +292,14 @@ namespace Emby.Plugins.WatchTogether.Tests
             Assert.Contains("drift_auto_repair_started", javascript);
             Assert.Contains("raw.LastAction", javascript);
             Assert.Contains("raw.Events", javascript);
-            Assert.Contains("导出诊断 JSON", javascript);
+            Assert.Contains("导出诊断", javascript);
             Assert.Contains("maxDiagnosticEvents = 50", javascript);
             Assert.Contains("slice(-maxDiagnosticEvents)", javascript);
             Assert.Contains(".reverse()", javascript);
-            Assert.Contains("rememberDiagnosticPanelState", javascript);
+            Assert.Contains("function toggleRoomDiagnostics", javascript);
             Assert.Contains("page._wtDiagnosticOpen", javascript);
-            Assert.Contains("details.addEventListener('toggle'", javascript);
-            Assert.Contains("var currentPanel = page._wtDiagnosticPanels[roomId]", javascript);
+            Assert.Contains("aria-expanded", javascript);
+            Assert.Contains("page._wtDiagnosticRequests[roomId] !== requestToken", javascript);
             Assert.Contains("Blob", javascript);
             Assert.Contains("createObjectURL", javascript);
             Assert.Contains("textContent", javascript);

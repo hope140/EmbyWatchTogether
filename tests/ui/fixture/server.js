@@ -153,14 +153,15 @@ function page() {
     var diagnosticData = ${JSON.stringify(diagnostic('recovering'))};
     if (scenario !== 'recovering') diagnosticData = ${JSON.stringify(diagnostic('active'))};
     if (scenario === 'drift-positive') diagnosticData = ${JSON.stringify(diagnostic('drift-positive'))};
-    var apiCalls = []; var languageCalls = []; var accountId = scenario === 'admin-manage' ? 'admin-other' : 'user-a'; var tokenConfigured = false; var serverAddress = location.origin;
+    var apiCalls = []; var languageCalls = []; var accountId = scenario === 'admin-manage' ? 'admin-other' : 'user-a'; var serverAddress = location.origin;
     var stateOverride = null; var stateFailure = false; var roomsFailure = params.get('rooms_failure') === 'true';
+    var diagnosticDelay = 0; var diagnosticFailure = false;
     var mediaOverrides = {}; var mediaFailure = 0; var mediaDelay = 0; var stateDelay = 0;
     var imageUrlOverride; var imageDelay = 0; var imageCalls = [];
     var avatarUrlOverride; var avatarCalls = []; var avatarStatuses = {};
     var avatarDelay = Number(params.get('avatar_delay')) || 0;
     if (params.get('avatar_missing')) avatarStatuses[params.get('avatar_missing')] = Number(params.get('avatar_status')) || 404;
-    var config = { PauseOtherOnPlaybackStop: true, NotifyOtherOnPlaybackStop: true, NotifyOnSyncActions: true, UpdateChannel: 'stable' };
+    var config = { PauseOtherOnPlaybackStop: true, NotifyOtherOnPlaybackStop: true, NotifyOnSyncActions: true };
     var nativeCreateElement = document.createElement.bind(document);
     document.createElement = function (tagName, options) {
       var element = nativeCreateElement(tagName);
@@ -172,8 +173,8 @@ function page() {
     var rooms = (scenario === 'empty' || scenario === 'accept-fail' || scenario === 'accept-network' ? [] : scenario === 'admin-manage' ? ${JSON.stringify(stateForScenario('admin-manage'))} : scenario === 'admin-member' ? ${JSON.stringify(stateForScenario('admin-member'))} : scenario === 'recovering' ? ${JSON.stringify(stateForScenario('recovering'))} : scenario === 'primary-missing' ? ${JSON.stringify(stateForScenario('primary-missing'))} : scenario === 'waiting' ? ${JSON.stringify(stateForScenario('waiting'))} : scenario === 'state-fail' ? ${JSON.stringify(stateForScenario('state-fail'))} : scenario === 'long' ? ${JSON.stringify(stateForScenario('long'))} : ${JSON.stringify(stateForScenario('active'))});
     var invitations = [];
     var invitationListFailure = false;
-    function isAdminScenario() { return ['admin-manage', 'admin-member', 'save-fail', 'token-read-fail', 'token-save-fail', 'token-clear-fail', 'token-slow'].indexOf(scenario) >= 0; }
-    function delay(value) { return new Promise(function (resolve) { setTimeout(function () { resolve(value); }, scenario === 'late' || scenario === 'token-slow' ? 900 : 0); }); }
+    function isAdminScenario() { return ['admin-manage', 'admin-member', 'save-fail'].indexOf(scenario) >= 0; }
+    function delay(value) { return new Promise(function (resolve) { setTimeout(function () { resolve(value); }, scenario === 'late' ? 900 : 0); }); }
     function fail(status) { var e = new Error('mock'); e.status = status; return Promise.reject(e); }
     function roomState(room) {
       var sessions = room._wtState && room._wtState.Sessions || [];
@@ -220,12 +221,12 @@ function page() {
       }
       if (path === 'WatchTogether/Invitations') return invitationListFailure ? fail(503) : delay(invitations.slice());
       if (path === 'WatchTogether/Info') return delay({ CurrentVersion: '0.0.0-ui-mock', RepositoryUrl: 'https://example.invalid/mock' });
-      if (path === 'WatchTogether/GitHubToken') {
-        if (!isAdminScenario()) return fail(403);
-        if (scenario === 'token-read-fail') return fail(500);
-        return delay({ Configured: tokenConfigured });
-      }
-      if (path.indexOf('/Diagnostics') >= 0) return delay(diagnosticData);
+      if (path.endsWith('/Diagnostics')) return new Promise(function (resolve, reject) {
+        setTimeout(function () {
+          if (diagnosticFailure) { var err = new Error('mock'); err.status = 500; reject(err); }
+          else resolve(diagnosticData);
+        }, diagnosticDelay);
+      });
       return delay({});
     }
     function send(path, method, body) {
@@ -237,13 +238,6 @@ function page() {
       if (scenario === 'accept-fail' && path.indexOf('/Accept') >= 0) return delay({ Status: 'invalid_or_expired', Accepted: false });
       if (scenario === 'accept-network' && path.indexOf('/Accept') >= 0) return fail(503);
       if (scenario === 'save-fail' && method === 'POST' && path.indexOf('configuration') >= 0) return fail(500);
-      if (path === 'WatchTogether/GitHubToken') {
-        if (!isAdminScenario()) return fail(403);
-        if (scenario === 'token-save-fail' && method === 'POST') return fail(500);
-        if (scenario === 'token-clear-fail' && method === 'DELETE') return fail(500);
-        if (method === 'POST') { tokenConfigured = true; return delay({ Configured: true }); }
-        if (method === 'DELETE') { tokenConfigured = false; return delay({ Configured: false }); }
-      }
       if (path === 'WatchTogether/Invitations' && method === 'POST') {
         var expiresAt = new Date(Date.now() + 900000).toISOString();
         invitations = [{ InvitationId: 'inv-1', Name: body && JSON.parse(body).Name || '', ExpiresAtUtc: expiresAt }];
@@ -266,6 +260,8 @@ function page() {
       setRooms: function (value) { rooms = value; }, setState: function (value) { stateOverride = value; },
       setInvitations: function (value) { invitations = value; },
       setInvitationListFailure: function (value) { invitationListFailure = value; },
+      setDiagnosticDelay: function (value) { diagnosticDelay = value; },
+      setDiagnosticFailure: function (value) { diagnosticFailure = value; },
       setStateFailure: function (value) { stateFailure = value; }, setRoomsFailure: function (value) { roomsFailure = value; },
       setMedia: function (id, value) { mediaOverrides[id] = value; }, setMediaFailure: function (value) { mediaFailure = value; },
       setMediaDelay: function (value) { mediaDelay = value; }, setStateDelay: function (value) { stateDelay = value; },

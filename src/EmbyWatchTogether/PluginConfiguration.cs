@@ -91,15 +91,7 @@ namespace Emby.Plugins.WatchTogether
     /// </summary>
     public class PluginConfiguration : BasePluginConfiguration
     {
-        public const string StableUpdateChannel = "stable";
-
-        public const string BetaUpdateChannel = "beta";
-
-        public const string DefaultUpdateChannel = StableUpdateChannel;
-
         public bool Enabled { get; set; } = true;
-
-        public string UpdateChannel { get; set; } = DefaultUpdateChannel;
 
         public double PollIntervalSeconds { get; set; } = 0.5;
 
@@ -117,19 +109,5 @@ namespace Emby.Plugins.WatchTogether
 
         public int StaleSessionTimeoutSeconds { get; set; } = 60;
 
-        /// <summary>
-        /// Internal state, not a user-facing setting: Emby installs plugin
-        /// DLLs on the next restart, and keeping the pending version here
-        /// prevents the scheduled task from installing the same release again
-        /// before that restart happens.
-        /// </summary>
-        public string PendingUpdateVersion { get; set; }
-
-        public static string NormalizeUpdateChannel(string value)
-        {
-            return string.Equals(value, BetaUpdateChannel, StringComparison.OrdinalIgnoreCase)
-                ? BetaUpdateChannel
-                : StableUpdateChannel;
-        }
     }
 }

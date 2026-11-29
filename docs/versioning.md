@@ -54,7 +54,7 @@ Git tag：v1.6.0.5
 - `beta` 只用于 `beta` 测试发布；`beta` workflow 创建 GitHub prerelease。
 - 手动运行 workflow 时必须选择 `channel` 并提供规范数字 tag。workflow 会拒绝未知 channel，以及 `stable` 从非 `main` 或 `beta` 从非 `beta` 触发的请求。
 - channel 只改变 Release 通道标记，不改变 tag、manifest 的 `tag`/`version` 约束或四个固定签名资产名称；不得使用 `-beta` 等版本后缀。
-- GitHub prerelease 不会成为 `releases/latest`。`stable` 更新器继续只读取 `releases/latest`；管理员选择 `beta` 后，更新任务通过 Releases API 在非 draft stable 与 prerelease 中选择最高规范版本，再只验证该版本的固定资产并自动安装。历史低版本资产缺失不会阻断最高版本选择；最高版本自身缺少资产仍 fail closed。beta 不能据此声称已完成真实客户端验收，任务开关和计划仍由 Emby 控制。
+- GitHub prerelease 不会成为 `releases/latest`。GitHub 的 stable 与 beta 是发布通道；v1.8.1.2 起插件不再自行检查 GitHub。Emby 目录上架前手动安装，上架后由 Emby Server 管理更新。
 
 ## 内部预览
 
@@ -70,7 +70,7 @@ dotnet publish src/EmbyWatchTogether/EmbyWatchTogether.csproj -c Release -o "../
 
 构建后核对 DLL 的程序集版本、文件版本和带预览标识的产品版本。如果数字版本与所选基线不一致，先在独立构建中显式设置 `Version`、`FileVersion` 与 `AssemblyVersion`。完成验证后记录 DLL 摘要。
 
-更新器比较已加载 DLL 的四段数字版本，只有更高版本会自动安装。同一数字版本的预览和公开包之间切换，使用备份或已验证的公开 DLL 手动替换，并按安装说明重启。
+同一数字版本的预览和公开包之间切换时，使用备份或已验证的公开 DLL 手动替换，并按安装说明重启。
 
 ## 发布检查
 

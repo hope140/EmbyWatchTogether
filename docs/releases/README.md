@@ -4,14 +4,16 @@
 
 ## 当前正式版
 
-- [v1.8.0.0 发布说明](v1.8.0.0.md) · [GitHub Release 与下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.0)：正式版。
+- [v1.8.1.0 发布说明](v1.8.1.0.md) · [GitHub Release 与下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.0)：新增界面语言，改进多房间同步及房间操作。
 
 ## 当前测试版
 
-- [v1.8.0.5 测试版说明](v1.8.0.5.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.5)。改进多房间同步、命令计时、暂离暂停、结束房间与换集显示。
+- [v1.8.1.2 测试版说明](v1.8.1.2.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.2)。优化重新同步和诊断操作，移除插件自带的 GitHub 更新。
 
 
 ## 历史正式版
+
+- [v1.8.0.0 说明](v1.8.0.0.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.0)
 
 - [v1.7.3.0 说明](v1.7.3.0.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.3.0)
 - [v1.7.1.0 说明](v1.7.1.0.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.1.0)
@@ -29,6 +31,8 @@
 - [v1.0.0.0](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.0.0.0)
 
 ## 历史测试版
+
+- [v1.8.0.5 测试版说明](v1.8.0.5.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.5)。改进多房间同步、命令计时、暂离暂停、结束房间与换集显示。
 
 - [v1.8.0.4 测试版说明](v1.8.0.4.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.4)。新增西班牙语和巴西葡萄牙语。
 - [v1.8.0.3 测试版说明](v1.8.0.3.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.3)。修复等待位置时的暂停、换片恢复时的漏报，以及俄语窄屏按钮溢出。

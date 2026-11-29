@@ -120,9 +120,9 @@ test('诊断导出不包含头像地址', async ({ page }) => {
   await open(page);
   await avatarsLoaded(page);
   await page.locator('[data-act="diagnostics"]').click();
-  await expect(page.locator('.wt-diagnosticToolbar')).toBeVisible();
+  await expect(page.locator('.wt-diagnosticTools')).toBeVisible();
   const downloadPromise = page.waitForEvent('download');
-  await page.locator('.wt-diagnosticToolbar button').click();
+  await page.locator('[data-action=exportDiagnostics]').click();
   const content = fs.readFileSync(await (await downloadPromise).path(), 'utf8');
   expect(content).not.toContain('fixture-avatar');
   expect(content).not.toContain('Avatar');

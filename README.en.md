@@ -12,17 +12,17 @@ Watch together with another person on the same Emby Server. Create a room, open 
 
 | Channel | Current version | For whom |
 | --- | --- | --- |
-| Stable | [v1.8.0.0](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.0) · [notes](docs/releases/v1.8.0.0.md) | First installs and everyday use |
-| Beta | [v1.8.0.5](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.5) · [notes](docs/releases/v1.8.0.5.md) | Try the latest improvements |
+| Stable | [v1.8.1.0](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.0) · [notes](docs/releases/v1.8.1.0.md) | First installs and everyday use |
+| Beta | [v1.8.1.2](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.2) · [notes](docs/releases/v1.8.1.2.md) | Preview the updated diagnostics layout and Emby-managed update path |
 
-Choose the stable release for a first install. The interface is available in Simplified Chinese, Traditional Chinese, and English. See all [release notes](docs/releases/README.md) and the [client compatibility record](docs/client-compatibility.md).
+Choose the stable release for a first install. The interface supports Simplified and Traditional Chinese, English, Japanese, Korean, Russian, French, German, Spanish, and Brazilian Portuguese. See all [release notes](docs/releases/README.md) and the [client compatibility record](docs/client-compatibility.md).
 
 ## What it does
 
 - Administrators can create a room for two users and select a primary user. Users can also create a self-service room with a one-time invitation code.
 - Once both users open the same video, the plugin coordinates pause, seek, and resume, and synchronizes explicit playback controls during viewing.
 - When the primary user changes media, the plugin attempts to open it for the other participant and realign playback. A participant changing media does not make the primary follow. Recovery from brief disconnections and significant drift is bounded; the plugin does not continuously seek to chase small differences.
-- View room status, control playback, and export redacted diagnostics. Administrators can adjust notifications, stop behavior, and the update channel.
+- View room status, control playback, and export redacted diagnostics. Administrators can adjust notifications and stop behavior.
 
 ## Install
 
@@ -41,7 +41,7 @@ Open **Watch Together** from the Emby user menu (it can appear as “同映” o
 | Rooms | View the rooms you participate in, join or leave, control playback, resync, and view diagnostics. |
 | Create and invite | Create a room for two users and select a primary, or create and accept invitations. |
 | Administration | View all rooms, playback state and primary user progress. Confirm to end synchronization. |
-| Settings | Configure stop behavior, notifications, and the update channel. |
+| Settings | Configure stop behavior and notifications. |
 
 Regular users can access rooms and invitations. Administrators can also enter from the plugin configuration page.
 
@@ -55,13 +55,13 @@ The invitation card shows the code and its expiry time and lets you copy the cod
 
 Administrators can control whether stopping pauses the other participant, stop notices, and synchronization notices; all are enabled by default. Saved settings take effect on the next synchronization cycle.
 
-Use **Dashboard → Scheduled Tasks → Watch Together → Update Plugin** to schedule, disable, or run updates. The `stable` channel uses GitHub Latest; `beta` selects the highest canonical version among public non-draft stable and prerelease releases. The plugin verifies the signature, size, hash, assembly name, and version before installation. Restart Emby when prompted. An optional GitHub token is used for beta Releases API queries; it is not displayed again, and anonymous queries also work.
+Stable v1.8.1.0 keeps its existing GitHub update task. Beta v1.8.1.2 removes that task and the update channel and token settings. The beta is not listed in the Emby plugin catalog yet, so install it manually. Once listed, updates will be handled by Emby Server.
 
 ## Interface language and translations
 
 The page first tries the Emby host's interface language, then the page culture, page language, and browser language. Simplified Chinese and Traditional Chinese locales use their respective scripts. English, Japanese, Korean, Russian, French, German, Spanish, and Brazilian Portuguese are also supported. Regional variants use the same translations, and unsupported locales fall back to English. The language is checked when the page is opened; reopen or refresh the page after changing Emby's language. Some clients or hosts may not expose the language API, so the fallback may differ from your Emby setting.
 
-Playback notifications use the account’s language from the last successful page visit. Across devices, the last save received by the server wins; the default is Simplified Chinese. Custom administrator messages remain unchanged; administrator update broadcasts remain Chinese.
+Playback notifications use the account’s language from the last successful page visit. Across devices, the last save received by the server wins; the default is Simplified Chinese. Custom administrator messages remain unchanged.
 
 An empty name is generated in the creating page’s language and remains fixed; an invitation creates the room in the accepting page’s language. Existing and custom room names are not renamed. If saving the language fails, the page reports it and the previous language remains in effect.
 
