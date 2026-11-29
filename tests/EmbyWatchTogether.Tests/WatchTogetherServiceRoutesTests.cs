@@ -1,14 +1,6 @@
 using System;
-using System.IO;
 using System.Linq;
-using System.Reflection;
-using MediaBrowser.Common.Configuration;
-using MediaBrowser.Controller.Entities;
-using MediaBrowser.Controller.Net;
 using MediaBrowser.Model.Services;
-using MediaBrowser.Model.Serialization;
-using MediaBrowser.Model.Users;
-using Moq;
 using Xunit;
 
 namespace Emby.Plugins.WatchTogether.Tests
@@ -31,9 +23,6 @@ namespace Emby.Plugins.WatchTogether.Tests
         [InlineData(typeof(SetNotificationLanguageRequest), "/WatchTogether/NotificationLanguage", "POST")]
         [InlineData(typeof(GetUsersRequest), "/WatchTogether/Users", "GET")]
         [InlineData(typeof(GetPluginInfoRequest), "/WatchTogether/Info", "GET")]
-        [InlineData(typeof(GetGitHubTokenRequest), "/WatchTogether/GitHubToken", "GET")]
-        [InlineData(typeof(SetGitHubTokenRequest), "/WatchTogether/GitHubToken", "POST")]
-        [InlineData(typeof(DeleteGitHubTokenRequest), "/WatchTogether/GitHubToken", "DELETE")]
         public void RequestDto_DeclaresExpectedRoute(Type dto, string path, string verbs)
         {
             var route = (RouteAttribute)dto.GetCustomAttributes(typeof(RouteAttribute), false).Single();
@@ -50,81 +39,14 @@ namespace Emby.Plugins.WatchTogether.Tests
         }
 
         [Fact]
-        public void GitHubTokenRoutesRequireAdministratorAndNeverReturnToken()
+        public void CatalogAssembly_DoesNotExposeTheGitHubUpdater()
         {
-            string root = Path.Combine(Path.GetTempPath(), "watch-together-route-tests", Guid.NewGuid().ToString("N"));
-            try
-            {
-                var plugin = CreatePlugin(root);
-                var admin = CreateService(true);
-                var member = CreateService(false);
-                SetRuntimePlugin(admin, plugin);
-                SetRuntimePlugin(member, plugin);
-
-                Assert.Throws<UnauthorizedAccessException>(() => member.Get(new GetGitHubTokenRequest()));
-                Assert.Throws<UnauthorizedAccessException>(() => member.Post(new SetGitHubTokenRequest { Token = "ghp_private" }));
-                Assert.Throws<UnauthorizedAccessException>(() => member.Delete(new DeleteGitHubTokenRequest()));
-
-                var empty = admin.Get(new GetGitHubTokenRequest());
-                Assert.False(GetBoolean(empty, "Configured"));
-
-                var saved = admin.Post(new SetGitHubTokenRequest { Token = "ghp_private" });
-                Assert.True(GetBoolean(saved, "Configured"));
-                Assert.DoesNotContain("ghp_private", saved.ToString(), StringComparison.Ordinal);
-
-                var status = admin.Get(new GetGitHubTokenRequest());
-                Assert.True(GetBoolean(status, "Configured"));
-                Assert.DoesNotContain("ghp_private", status.ToString(), StringComparison.Ordinal);
-
-                var removed = admin.Delete(new DeleteGitHubTokenRequest());
-                Assert.False(GetBoolean(removed, "Configured"));
-                Assert.False(GetBoolean(admin.Get(new GetGitHubTokenRequest()), "Configured"));
-            }
-            finally
-            {
-                if (Directory.Exists(root)) Directory.Delete(root, true);
-                SetPluginInstance(null);
-            }
-        }
-
-        private static Plugin CreatePlugin(string root)
-        {
-            var paths = new Mock<IApplicationPaths>();
-            paths.SetupGet(p => p.PluginConfigurationsPath).Returns(root);
-            var serializer = new Mock<IXmlSerializer>();
-            var plugin = new Plugin(paths.Object, serializer.Object);
-            plugin.SetAttributes(Path.Combine(root, "plugin.dll"), root, new Version(1, 0, 0, 0));
-            return plugin;
-        }
-
-        private static WatchTogetherService CreateService(bool administrator)
-        {
-#pragma warning disable SYSLIB0050
-            var user = (User)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(User));
-#pragma warning restore SYSLIB0050
-            user.Id = Guid.NewGuid();
-            user.Policy = new UserPolicy { IsAdministrator = administrator };
-            var auth = new Mock<IAuthorizationContext>();
-            auth.Setup(c => c.GetAuthorizationInfo(It.IsAny<IRequest>()))
-                .Returns(new AuthorizationInfo { User = user });
-            return new WatchTogetherService { AuthorizationContext = auth.Object };
-        }
-
-        private static bool GetBoolean(object value, string property)
-        {
-            return (bool)value.GetType().GetProperty(property).GetValue(value);
-        }
-
-        private static void SetRuntimePlugin(WatchTogetherService service, Plugin plugin)
-        {
-            typeof(WatchTogetherService).GetProperty("RuntimePlugin", BindingFlags.Instance | BindingFlags.NonPublic)
-                .SetValue(service, plugin);
-        }
-
-        private static void SetPluginInstance(Plugin value)
-        {
-            typeof(Plugin).GetProperty("Instance", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
-                .SetValue(null, value);
+            var names = typeof(WatchTogetherService).Assembly.GetTypes().Select(type => type.Name).ToArray();
+            Assert.DoesNotContain("GitHubReleaseClient", names);
+            Assert.DoesNotContain("PluginUpdateManager", names);
+            Assert.DoesNotContain("WatchTogetherUpdateTask", names);
+            Assert.DoesNotContain("GitHubTokenStore", names);
+            Assert.DoesNotContain(names, name => name.EndsWith("GitHubTokenRequest", StringComparison.Ordinal));
         }
     }
 }

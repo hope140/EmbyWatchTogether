@@ -3,7 +3,7 @@
      data-horizontal="false"
      data-forcescrollbar="true"
      data-centerfocus="true"
-     data-controller="__plugin/WatchTogetherNativeV39.js"
+     data-controller="__plugin/WatchTogetherNativeV43.js"
      data-require="emby-input,emby-select,emby-checkbox,emby-button">
     <style>
         .wt-page {
@@ -65,18 +65,8 @@
         .wt-page #wtConfigSection > .fieldDescription { margin: .75em 0 0; }
         .wt-page #wtConfigSection .selectContainer > .fieldDescription { margin-top: .5em; }
         .wt-page .wt-updateHelp { margin: .75em 0 0; }
-        h3.wt-updateSetting { margin-top: 1.75em; padding-top: 1.5em; border-top: 1px solid var(--wt-border); }
-        .selectContainer.wt-updateSetting { width: 100%; max-width: 40em; }
-        .wt-updateSetting select, .wt-tokenField, .wt-tokenField input { width: 100%; max-width: 40em; box-sizing: border-box; }
-        .wt-tokenHelp { margin: 1em 0 0; }
-        .wt-tokenHelp summary { color: var(--wt-primary); cursor: pointer; }
-        .wt-tokenHelp a, .wt-tokenHelp a:visited, .wt-githubLink { color: var(--wt-primary); }
-        .wt-tokenHelp a { text-decoration: underline; }
-        .wt-tokenHelp a:focus-visible, .wt-diagnostics summary:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
-        .wt-tokenHelp .fieldDescription { margin: .6em 0 0; }
-        .wt-tokenStatus { display: block; margin-top: .75em; overflow-wrap: anywhere; }
-        .wt-page #wtGitHubTokenStatus.error { color: var(--wt-text) !important; font-weight: 600; }
-        .wt-optional, .wt-primaryLabel { padding: .3em .65em; border-radius: 999px; background: var(--wt-surface); color: var(--wt-muted); font-size: .72em; font-weight: 400; }
+        .wt-githubLink { color: var(--wt-primary); }
+        .wt-primaryLabel { padding: .3em .65em; border-radius: 999px; background: var(--wt-surface); color: var(--wt-muted); font-size: .72em; font-weight: 400; }
         .wt-invitationCode { margin-top: 1.5em; padding: 1.1em; border-radius: .6em; background: var(--wt-surface); }
         .wt-invitationCode strong { display: block; margin: .65em 0; padding: .65em; color: var(--wt-text); background: var(--wt-card); border: 1px solid var(--wt-border); border-radius: .35em; overflow-wrap: anywhere; }
         .wt-acceptInvitation { margin-top: 2em; padding-top: 1.5em; border-top: 1px solid var(--wt-border); }
@@ -129,7 +119,8 @@
         .wt-participantState--joined { color: var(--wt-primary); }
         .wt-participantState::before { content: ''; display: inline-block; width: .5em; height: .5em; margin-right: .55em; background: currentColor; border-radius: 50%; vertical-align: .1em; }
         .wt-roomControls { min-width: 0; padding-left: 1.75em; border-left: 1px solid var(--wt-border); }
-        .wt-resyncHint { flex-basis: 100%; margin: .3em 0 0; font-size: .85em; }
+        .wt-roomActions--playback > [data-act='resync'], .wt-roomActions--playback > [data-act='participantResync'] { grid-column: 1 / -1; }
+        .wt-resyncHint { grid-column: 1 / -1; margin: .3em 0 0; font-size: .85em; }
         .wt-roomControls > h3 { margin: 0 0 1em; font-size: 1.3em; }
         .wt-roomActions { display: grid; grid-template-columns: minmax(0, 1fr); gap: .65em; }
         .wt-roomActions + .wt-roomActions { margin-top: 1.5em; padding-top: 1.25em; border-top: 1px solid var(--wt-border); }
@@ -138,13 +129,17 @@
         .wt-roomActions--members { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .wt-roomMembership { margin: .75em 0 0; font-size: .8em; }
         .wt-diagnosticAction { margin-top: 1.5em; padding-top: 1.25em; border-top: 1px solid var(--wt-border); }
-        .wt-diagnosticAction > p { margin: .6em 0 0; font-size: .8em; }
+        .wt-diagnosticAction .wt-action { min-height: 44px; }
+        .wt-diagnosticTools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65em; margin: .65em 0 0; }
+        .wt-diagnosticTools[hidden] { display: none; }
+        .wt-diagnosticTools > button { width: 100%; min-width: 0; min-height: 44px; margin: 0; font-size: .94em; white-space: normal; overflow-wrap: anywhere; }
+        .wt-diagnosticTools button[aria-disabled='true'] { opacity: .65; }
         .wt-roomFeedback { margin-top: 1em; color: var(--wt-muted); line-height: 1.55; }
         .wt-roomFeedback.error, .wt-diagnosticError { color: var(--wt-text); font-weight: 600; }
         .wt-roomMeta { color: var(--wt-muted); line-height: 1.65; }
-        .wt-diagnostics { margin-top: 1.5em; padding-top: 1.25em; border-top: 1px solid var(--wt-border); }
-        .wt-diagnostics summary { cursor: pointer; color: var(--wt-text); font-weight: 600; }
-        .wt-diagnosticToolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .55em; margin: .8em 0; }
+        .wt-diagnostics { margin-top: .5em; }
+        .wt-diagnostics[hidden] { display: none; }
+        .wt-diagnosticTimestamp { margin: .75em 0; }
         .wt-diagnosticSummary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4em 1.2em; }
         .wt-diagnosticSummary > div { min-width: 0; overflow-wrap: anywhere; }
         .wt-diagnosticLabel { color: var(--wt-muted); }
@@ -373,14 +368,6 @@
                     <span>同步操作时发送文字提示</span>
                 </label>
                 <div class="fieldDescription">显示房间操作与同步结果提示；停止提示单独设置。</div>
-                <h3 class="wt-subHeading wt-updateSetting">更新通道</h3>
-                <div class="selectContainer wt-fieldWide wt-updateSetting wt-selectField">
-                    <select is="emby-select" id="wtUpdateChannel" label="更新通道">
-                        <option value="stable" selected>正式版 / stable</option>
-                        <option value="beta">测试版 / beta</option>
-                    </select>
-                    <div class="fieldDescription">自动检查并安装所选通道的新版本；测试版通道也接收正式版。</div>
-                </div>
                 <div class="wt-formActions">
                     <button is="emby-button" id="wtSaveConfig" type="button" class="raised button-submit" disabled>保存设置</button>
                     <p class="fieldDescription wt-formHint" id="wtConfigStatus" role="status" aria-live="polite">正在读取配置…</p>
@@ -388,23 +375,6 @@
             </div>
 
             <div class="wt-settingsAside">
-            <div class="wt-subGroup" id="wtGitHubTokenSection">
-                <h3 class="wt-subHeading">GitHub Token <span class="wt-optional">可选</span></h3>
-                <p class="fieldDescription wt-sectionDescription">测试版更新检查遇到 GitHub 请求限制时可填写。</p>
-                <div class="inputContainer wt-fieldWide wt-tokenField">
-                    <input is="emby-input" id="wtGitHubToken" type="password" label="输入新的 GitHub Token" placeholder="粘贴需要保存的 Token" autocomplete="new-password" spellcheck="false" autocapitalize="off" aria-describedby="wtGitHubTokenHelp wtGitHubTokenStatus" />
-                </div>
-                <details class="wt-tokenHelp">
-                    <summary>如何获取 Token</summary>
-                    <p class="fieldDescription" id="wtGitHubTokenHelp">在 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">GitHub</a> 创建 fine-grained token，设置有效期，仅授予读取公开仓库的权限。保存后不回显。</p>
-                </details>
-                <div class="wt-formActions">
-                    <button is="emby-button" id="wtSaveGitHubToken" type="button" class="raised button-submit" disabled>保存 Token</button>
-                    <button is="emby-button" id="wtClearGitHubToken" type="button" class="raised raised-outline" disabled>清除 Token</button>
-                </div>
-                <p class="fieldDescription wt-formHint wt-tokenStatus" id="wtGitHubTokenStatus" role="status" aria-live="polite">正在读取 Token 状态…</p>
-            </div>
-
             <div class="wt-subGroup" id="wtAboutSection">
                 <h3 class="wt-subHeading">关于插件</h3>
                 <div class="wt-roomMeta">
@@ -420,7 +390,6 @@
                         <span>GitHub 项目</span>
                     </a>
                 </div>
-                <p class="fieldDescription wt-updateHelp">在 Emby 计划任务的“Watch Together → Update Plugin”中调整检查时间或手动运行。安装后重启 Emby 生效。</p>
             </div>
             </div>
             </div>

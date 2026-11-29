@@ -227,7 +227,7 @@ namespace Emby.Plugins.WatchTogether
                 throw new ReleaseValidationException("发布清单 tag 与 version 不一致。");
             }
 
-            if (!string.Equals(values["assetName"], GitHubReleaseClient.AssetName, StringComparison.Ordinal) ||
+            if (!string.Equals(values["assetName"], "Emby.Plugins.WatchTogether.dll", StringComparison.Ordinal) ||
                 values["assetName"].IndexOfAny(new[] { '/', '\\' }) >= 0)
             {
                 throw new ReleaseValidationException("发布清单 assetName 无效。");

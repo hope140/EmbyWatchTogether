@@ -13,16 +13,15 @@ async function open(page, scenario = 'active', theme = 'light', width = 1100, he
   await expect(page.locator('#wtRooms')).toHaveAttribute('aria-busy', 'false');
   const error = await page.evaluate(() => window.__wtFixture && window.__wtFixture.error);
   expect(error || '').toBe('');
-  if (scenario === 'save-fail' || scenario.startsWith('token-')) await selectView(page, 'settings');
+  if (scenario === 'save-fail') await selectView(page, 'settings');
 }
 
 async function selectView(page, view) {
   const name = { rooms: 'Rooms', invite: 'Invite', settings: 'Settings', admin: 'Admin' }[view];
-  await page.locator('.tabs-viewmenubar a[href*="WatchTogether' + name + 'V39"]').click();
+  await page.locator('.tabs-viewmenubar a[href*="WatchTogether' + name + 'V43"]').click();
   const panel = { rooms: '#wtRoomsSection', invite: '#wtInvitationSection', settings: '#wtSettingsSection', admin: '#wtRoomsSection' }[view];
   await expect(page.locator(panel)).toBeVisible();
   await expect(page.locator('#wtRooms')).toHaveAttribute('aria-busy', 'false');
-  if (view === 'settings') await expect(page.locator('#wtGitHubTokenStatus')).not.toContainText('正在读取');
 }
 
 async function calls(page) {
@@ -113,9 +112,8 @@ test('原生三页导航只显示当前区域并保留原生内容限宽', async
   await expect(page.locator('#wtSettingsSection')).toBeVisible();
   await expect(page.locator('#wtSettingsSection')).not.toContainText('这些设置对整台服务器生效。');
   await expect(page.locator('#wtSettingsSection')).not.toContainText('仅管理员可修改。');
-  await expect(page.locator('#wtGitHubTokenSection')).toContainText('测试版更新检查遇到 GitHub 请求限制时可填写。');
-  await expect(page.locator('input[is="emby-input"]')).toHaveCount(4);
-  await expect(page.locator('select[is="emby-select"]')).toHaveCount(4);
+  await expect(page.locator('input[is="emby-input"]')).toHaveCount(3);
+  await expect(page.locator('select[is="emby-select"]')).toHaveCount(3);
   await expect(page.locator('input[is="emby-checkbox"]')).toHaveCount(3);
   await expect(page.locator('button[is="emby-button"]')).not.toHaveCount(0);
   const contentLayout = await page.locator('.wt-nativeContent').evaluate(el => ({ maxWidth: getComputedStyle(el).maxWidth, maxWidthPx: parseFloat(getComputedStyle(el).maxWidth), width: el.getBoundingClientRect().width, left: el.getBoundingClientRect().left, viewport: document.documentElement.clientWidth }));
@@ -324,7 +322,7 @@ test('普通成员当前房间保留原房间卡结构和状态信息', async ({
   await expect(page.locator('.wt-roomState')).toContainText('同步中');
   await expect(page.locator('.wt-roomCard .wt-participants')).toContainText('hope');
   await expect(page.locator('.wt-roomCard .wt-participants')).toContainText('主用户');
-  await expect(page.locator('.wt-roomControls button[data-act="diagnostics"]')).toHaveAttribute('is', 'emby-button');
+  await expect(page.locator('.wt-diagnosticAction button[data-act="diagnostics"]')).toHaveAttribute('is', 'emby-button');
   await page.screenshot({ path: path.join(artifactDir, 'desktop-light-active-room.png'), fullPage: true });
 });
 
@@ -402,9 +400,9 @@ test('5 秒轮询保持诊断展开状态', async ({ page }) => {
   const diagnostics = page.locator('.wt-roomCard button[data-act="diagnostics"]');
   await diagnostics.click();
   await page.waitForTimeout(5200);
-  await expect(page.locator('.wt-diagnosticToolbar')).toBeVisible();
+  await expect(page.locator('.wt-diagnosticTools')).toBeVisible();
   await page.waitForTimeout(5200);
-  await expect(page.locator('.wt-roomCard details.wt-diagnostics')).toHaveAttribute('open', '');
+  await expect(diagnostics).toHaveAttribute('aria-expanded', 'true');
 });
 
 test('页面暂停后拒绝迟到回写且恢复重新读取', async ({ page }) => {
@@ -434,7 +432,6 @@ test('主体复用 Emby 原生表单、checkbox 和动态按钮语义', async ({
   await open(page, 'admin-member', 'light', 1024, 900);
   await selectView(page, 'settings');
   await expect(page.locator('input[is="emby-checkbox"]')).toHaveCount(3);
-  await expect(page.locator('#wtUpdateChannel[is="emby-select"]')).toHaveCount(1);
   await expect(page.locator('#wtSaveConfig[is="emby-button"]')).toHaveClass(/raised/);
   await selectView(page, 'rooms');
   await expect(page.locator('.wt-roomCard')).toHaveCount(1);
@@ -442,32 +439,17 @@ test('主体复用 Emby 原生表单、checkbox 和动态按钮语义', async ({
   await expect(page.locator('#wtSaveConfig')).not.toHaveClass(/wt-settingsButton/);
 });
 
-test('GitHub Token 设置使用原生控件并保留保存、清除和取消确认语义', async ({ page }) => {
-  await open(page, 'admin-member', 'light', 1024, 900);
+
+test('catalog settings save without contacting GitHub', async ({ page }) => {
+  await open(page, 'admin-manage', 'light', 1024, 900);
   await selectView(page, 'settings');
-  await expect(page.locator('#wtGitHubToken')).toHaveAttribute('type', 'password');
-  await expect(page.locator('#wtSaveGitHubToken')).toHaveClass(/raised/);
-  await expect(page.locator('#wtClearGitHubToken')).toHaveClass(/raised/);
-  await expect(page.locator('#wtSaveGitHubToken')).not.toHaveClass(/wt-settingsButton/);
-  await expect(page.locator('#wtClearGitHubToken')).not.toHaveClass(/wt-settingsButton/);
-  await expect(page.locator('#wtGitHubTokenStatus')).toContainText('尚未配置');
-
-  await page.locator('#wtGitHubToken').fill('ghp_fixture_secret');
-  await page.locator('#wtSaveGitHubToken').click();
-  await expect(page.locator('#wtGitHubTokenStatus')).toContainText('Token 已配置');
-  await expect.poll(() => page.evaluate(() => window.__wtFixture.toasts.includes('Token 已保存'))).toBe(true);
-  await expect(page.locator('#wtGitHubToken')).toHaveValue('');
-  const saved = await calls(page);
-  expect(saved.filter(x => x.method === 'POST' && x.path === 'WatchTogether/GitHubToken').at(-1).body.Token).toBe('ghp_fixture_secret');
-
-  const beforeCancel = await calls(page);
-  await page.locator('#wtClearGitHubToken').click();
-  await page.locator('[data-confirm=cancel]').click();
-  expect((await calls(page)).filter(x => x.method === 'DELETE' && x.path === 'WatchTogether/GitHubToken')).toHaveLength(0);
-  expect((await calls(page)).filter(x => x.method !== 'GET')).toEqual(beforeCancel.filter(x => x.method !== 'GET'));
-  await page.locator('#wtClearGitHubToken').click();
-  await page.locator('[data-confirm=ok]').click();
-  await expect(page.locator('#wtGitHubTokenStatus')).toContainText('尚未配置 Token');
+  await expect(page.locator('#wtUpdateChannel, #wtGitHubTokenSection')).toHaveCount(0);
+  await expect(page.locator('#wtSaveConfig')).toBeEnabled();
+  await page.locator('#wtNotifyOnSyncActions').uncheck();
+  await page.locator('#wtSaveConfig').click();
+  await expect.poll(() => page.evaluate(() => window.__wtFixture.toasts.includes('配置已保存'))).toBe(true);
+  await expect(page.locator('#wtNotifyOnSyncActions')).not.toBeChecked();
+  expect((await calls(page)).some(x => /github|updateplugin/i.test(x.path || ''))).toBe(false);
 });
 
 test('设置页浅深主题主体背景与文字保持可读，并保留移动截图', async ({ page }) => {
@@ -489,45 +471,18 @@ test('设置页浅深主题主体背景与文字保持可读，并保留移动�
   await page.screenshot({ path: path.join(artifactDir, 'mobile-settings-dark-390.png'), fullPage: true });
 });
 
-test('Token 状态读取失败仍允许清除，保存失败清空草稿并保留错误', async ({ page }) => {
-  await open(page, 'token-read-fail', 'light', 1024, 900);
-  await expect(page.locator('#wtGitHubTokenStatus')).toContainText('可尝试清除');
-  await expect(page.locator('#wtClearGitHubToken')).toBeEnabled();
-  await page.locator('#wtClearGitHubToken').click();
-  await page.locator('[data-confirm=ok]').click();
-  await expect(page.locator('#wtGitHubTokenStatus')).toContainText('尚未配置 Token');
 
-  await open(page, 'token-save-fail', 'light', 1024, 900);
-  await page.locator('#wtGitHubToken').fill('ghp_fixture_secret');
-  await page.locator('#wtSaveGitHubToken').click();
-  await expect(page.locator('#wtGitHubTokenStatus')).toContainText('Token 保存失败');
-  await expect(page.locator('#wtGitHubToken')).toHaveValue('');
-});
-
-test('Token pause 清空明文并在恢复后重新读取', async ({ page }) => {
-  await open(page, 'token-slow', 'light', 1024, 900);
-  await page.locator('#wtGitHubToken').fill('ghp_pause_secret');
-  await page.locator('#wtSaveGitHubToken').click();
-  await page.evaluate(() => window.__wtFixture.view.onPause());
-  await page.waitForTimeout(1200);
-  await expect(page.locator('#wtGitHubToken')).toHaveValue('');
-  await expect(page.locator('#wtGitHubTokenStatus')).not.toContainText('Token 已保存');
-
-  await page.evaluate(() => window.__wtFixture.view.onResume());
-  await expect(page.locator('#wtGitHubTokenStatus')).toContainText('已配置');
-  await expect(page.locator('#wtGitHubToken')).toHaveValue('');
-});
 
 test('诊断内容经过脱敏，导出前不出现原始标识', async ({ page }) => {
   await open(page, 'active', 'light', 390, 1000);
   await page.locator('.wt-roomCard button[data-act="diagnostics"]').click();
   await expect(page.locator('.wt-diagnosticSummary').first()).toContainText('新鲜');
-  const text = await page.locator('.wt-roomCard details.wt-diagnostics').innerText();
+  const text = await page.locator('.wt-roomCard .wt-diagnostics').innerText();
   expect(text).not.toContain('RoomHash');
   expect(text).not.toContain('SessionHash');
   expect(text).not.toContain('Token');
-  await expect(page.locator('.wt-diagnosticToolbar button')).toHaveAttribute('is', 'emby-button');
-  await expect(page.locator('.wt-diagnosticToolbar button')).toHaveClass(/emby-button-focusscale/);
+  await expect(page.locator('[data-action=exportDiagnostics]')).toHaveAttribute('is', 'emby-button');
+  await expect(page.locator('[data-action=exportDiagnostics]')).toHaveClass(/emby-button-focusscale/);
   await page.screenshot({ path: path.join(artifactDir, 'mobile-diagnostics-390.png'), fullPage: true });
 });
 
@@ -571,7 +526,7 @@ test('过期快照诊断保留精确标签和安全导出代码，未知值仍�
   await expect(events.nth(2)).toContainText('观察事件，已记录');
 
   const downloadPromise = page.waitForEvent('download');
-  await page.locator('.wt-diagnosticToolbar button').click();
+  await page.locator('[data-action=exportDiagnostics]').click();
   const stream = await (await downloadPromise).createReadStream();
   let exported = '';
   for await (const chunk of stream) exported += chunk.toString();
@@ -586,10 +541,10 @@ test('过期快照诊断保留精确标签和安全导出代码，未知值仍�
 test('TransientRecovery 和 Drift 诊断清洗后展示并导出，390px 无溢出', async ({ page }) => {
   await open(page, 'recovering', 'dark', 390, 1800);
   await page.locator('.wt-roomCard button[data-act="diagnostics"]').click();
-  await expect(page.locator('.wt-roomCard details.wt-diagnostics')).toContainText('临时掉线恢复');
-  await expect(page.locator('.wt-roomCard details.wt-diagnostics')).toContainText('缺失参与者');
-  await expect(page.locator('.wt-roomCard details.wt-diagnostics')).toContainText('播放漂移');
-  const recoveringText = await page.locator('.wt-roomCard details.wt-diagnostics').innerText();
+  await expect(page.locator('.wt-roomCard .wt-diagnostics')).toContainText('临时掉线恢复');
+  await expect(page.locator('.wt-roomCard .wt-diagnostics')).toContainText('缺失参与者');
+  await expect(page.locator('.wt-roomCard .wt-diagnostics')).toContainText('播放漂移');
+  const recoveringText = await page.locator('.wt-roomCard .wt-diagnostics').innerText();
   expect(recoveringText).not.toContain('sensitive-room-id');
   expect(recoveringText).not.toContain('sensitive-session');
   expect(recoveringText).not.toContain('should-not-export');
@@ -598,7 +553,7 @@ test('TransientRecovery 和 Drift 诊断清洗后展示并导出，390px 无溢�
   await page.screenshot({ path: path.join(artifactDir, 'mobile-recovering-diagnostics-390.png'), fullPage: true });
 
   const downloadPromise = page.waitForEvent('download');
-  await page.locator('.wt-diagnosticToolbar button').click();
+  await page.locator('[data-action=exportDiagnostics]').click();
   const download = await downloadPromise;
   const stream = await download.createReadStream();
   let exported = '';
@@ -618,8 +573,8 @@ test('TransientRecovery 和 Drift 诊断清洗后展示并导出，390px 无溢�
 
   await open(page, 'drift-positive', 'light', 390, 1400);
   await page.locator('.wt-roomCard button[data-act="diagnostics"]').click();
-  await expect(page.locator('.wt-roomCard details.wt-diagnostics')).toContainText('1.3 秒');
-  await expect(page.locator('.wt-roomCard details.wt-diagnostics')).toContainText('自动纠偏次数');
+  await expect(page.locator('.wt-roomCard .wt-diagnostics')).toContainText('1.3 秒');
+  await expect(page.locator('.wt-roomCard .wt-diagnostics')).toContainText('自动纠偏次数');
 });
 
 for (const width of [320, 360, 390, 430, 768, 1024, 1440, 1920]) {
@@ -672,7 +627,7 @@ test('host locale localizes static controls, room status, diagnostics and confir
   await expect(page.locator('#wtRoomsHeading')).toHaveText('My rooms');
   await expect(page.locator('.wt-roomCard')).toContainText('Both participants are connected');
   await page.locator('.wt-roomCard button[data-act="diagnostics"]').click();
-  await expect(page.locator('.wt-diagnosticToolbar')).toContainText('Export diagnostic JSON');
+  await expect(page.locator('.wt-diagnosticTools')).toContainText('Export diagnostics');
   await page.locator('.wt-roomCard button[data-act="delete"]').click();
   await expect(page.getByRole('alertdialog', { name: 'End room' })).toContainText('Both participants will leave the room.');
 });
@@ -703,11 +658,6 @@ test('language changes update waiting status in both directions', async ({ page 
   await expect(page.locator('.wt-roomCard')).toContainText('等待双方打开同一视频并开始播放');
 });
 
-test('English settings identify the actual scheduled task', async ({ page }) => {
-  await page.goto('/?scenario=admin-member&locale=en-US');
-  await selectView(page, 'settings');
-  await expect(page.locator('.wt-updateHelp')).toContainText('Watch Together → Update Plugin');
-});
 
 test('host default export and page culture are supported', async ({ page }) => {
   await page.goto('/?locale=default&html_lang=en');

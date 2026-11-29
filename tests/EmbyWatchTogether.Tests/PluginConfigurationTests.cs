@@ -10,53 +10,6 @@ namespace Emby.Plugins.WatchTogether.Tests
     [Collection("Plugin singleton")]
     public class PluginConfigurationTests
     {
-        [Theory]
-        [InlineData("2.0.0", null)]
-        [InlineData("2.0.0", "99.0.0")]
-        [InlineData(null, "99.0.0")]
-        public void UpdateConfiguration_PreservesInternalPendingVersionAndUpdatesUserSettings(
-            string pendingVersion,
-            string submittedPendingVersion)
-        {
-            var paths = new Mock<IApplicationPaths>();
-            paths.SetupGet(p => p.PluginConfigurationsPath).Returns(@"C:\watch-together-tests");
-            var serializer = new Mock<IXmlSerializer>();
-            serializer.Setup(x => x.DeserializeFromFile(typeof(PluginConfiguration), It.IsAny<string>()))
-                .Returns(new PluginConfiguration());
-            var plugin = new Plugin(paths.Object, serializer.Object);
-            plugin.SetAttributes(
-                @"C:\watch-together-tests\Emby.Plugins.WatchTogether.dll",
-                @"C:\watch-together-tests\data",
-                new Version(1, 0, 0, 0));
-            plugin.SetStartupInfo(_ => { });
-            plugin.Configuration.PendingUpdateVersion = pendingVersion;
-            PluginConfigurationChangedEventArgs received = null;
-            plugin.ConfigurationChanged += (_, args) => received = args;
-            var submitted = new PluginConfiguration
-            {
-                PendingUpdateVersion = submittedPendingVersion,
-                PollIntervalSeconds = 1.5,
-                PauseOtherOnPlaybackStop = false,
-            };
-
-            try
-            {
-                plugin.UpdateConfiguration(submitted);
-
-                Assert.Equal(pendingVersion, plugin.Configuration.PendingUpdateVersion);
-                Assert.Same(submitted, plugin.Configuration);
-                Assert.Equal(1.5, plugin.Configuration.PollIntervalSeconds);
-                Assert.False(plugin.Configuration.PauseOtherOnPlaybackStop);
-                Assert.NotNull(received);
-                submitted.PollIntervalSeconds = 2;
-                Assert.Equal(1.5, received.Options.PollIntervalSeconds);
-            }
-            finally
-            {
-                typeof(Plugin).GetProperty("Instance")?.GetSetMethod(true)?.Invoke(null, new object[] { null });
-            }
-        }
-
         [Fact]
         public void NotifyOtherOnPlaybackStop_DefaultsToEnabledAndIsIndependent()
         {
@@ -175,27 +128,9 @@ namespace Emby.Plugins.WatchTogether.Tests
         {
             Assert.DoesNotContain(
                 typeof(PluginConfiguration).GetProperties(),
-                property => string.Equals(property.Name, "Token", StringComparison.OrdinalIgnoreCase) ||
+                property => property.Name is "UpdateChannel" or "PendingUpdateVersion" || string.Equals(property.Name, "Token", StringComparison.OrdinalIgnoreCase) ||
                     property.Name.IndexOf("GitHub", StringComparison.OrdinalIgnoreCase) >= 0);
         }
 
-        [Fact]
-        public void PendingUpdateVersion_RemainsInternalStateWithNullDefault()
-        {
-            var configuration = new PluginConfiguration();
-
-            Assert.Null(configuration.PendingUpdateVersion);
-        }
-
-        [Fact]
-        public void UpdateChannel_DefaultsToStable_AndUnknownValuesFallBackToStable()
-        {
-            var configuration = new PluginConfiguration();
-
-            Assert.Equal(PluginConfiguration.StableUpdateChannel, configuration.UpdateChannel);
-            Assert.Equal(PluginConfiguration.StableUpdateChannel, PluginConfiguration.NormalizeUpdateChannel(null));
-            Assert.Equal(PluginConfiguration.StableUpdateChannel, PluginConfiguration.NormalizeUpdateChannel("unknown"));
-            Assert.Equal(PluginConfiguration.BetaUpdateChannel, PluginConfiguration.NormalizeUpdateChannel("beta"));
-        }
     }
 }

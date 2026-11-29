@@ -153,19 +153,6 @@ test('普通播放控制和诊断不新增确认', async ({ page }) => {
   expect(await page.evaluate(() => window.__wtFixture.confirmations.length)).toBe(0);
 });
 
-test('Token 确认等待期间切换账号，不清除新账号 Token', async ({ page }) => {
-  await open(page);
-  await page.locator('#wtTabSettings').click();
-  await expect(page.locator('#wtClearGitHubToken')).toBeEnabled();
-  await page.locator('#wtClearGitHubToken').click();
-  await expect(dialog(page)).toBeVisible();
-  await page.evaluate(() => {
-    window.__wtFixture.switchAccount('another-user');
-    window.__wtFixture.answerConfirmation(true);
-  });
-  await expect(page.locator('#wtStatus')).toContainText('账号或服务器已变化');
-  expect(await mutations(page)).toEqual([]);
-});
 
 test('房间成员顺序变化不是成员变化，不误拒绝确认', async ({ page }) => {
   await open(page);

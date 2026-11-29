@@ -40,7 +40,7 @@ test('停止后大位置差明确请求确认，成员操作说明视频切换�
   await expect(page.locator('.wt-diagnostics')).toContainText('主用户已暂停等待');
   await expect(page.locator('.wt-diagnostics')).toContainText('主用户操作取消换片等待');
   const download = page.waitForEvent('download');
-  await page.locator('.wt-diagnosticToolbar button').click();
+  await page.locator('[data-action=exportDiagnostics]').click();
   const stream = await (await download).createReadStream();
   let exported = '';
   for await (const chunk of stream) exported += chunk.toString();

@@ -84,23 +84,9 @@ ZIP 内 DLL 位于根目录，解压后可直接按[用户文档中的安装步�
 - `tests/release-workflow.tests.ps1`：验证手动与可复用发布入口、channel 与分支门禁、输入和固定资产、版本校验、签名步骤及 `--verify-tag`。
 - `.github/workflows/release.yml`：保留 `workflow_dispatch` 的 `tag`、`channel`、`key_id` 输入，也供[经审核的发布请求](release-requests.md)通过 `workflow_call` 复用；以下分支触发约束适用于手动入口，请求入口另核验固定源码 SHA、通道归属和 CI。新 tag 必须是四段规范数字；`stable` 仅允许从 `main` 触发并通过 GitHub Releases API 检查最高正式版本，要求前三段至少一段变化，`beta` 仅允许从 `beta` 触发；checkout 对应 tag，校验 `Version`、`FileVersion`、`AssemblyVersion`，构建并测试签名后发布四个固定资产。`beta` 创建 prerelease，`stable` 创建普通 Release，不部署服务器。匹配 Secret 缺失或错误、未知 key、未知 channel、分支错配、版本门禁或签名失败时会安全失败。
 
-## 正式版更新实现约束
+## 官方目录版的更新职责
 
-正式版检查从 GitHub 下载以下三个固定名称的资产：
-
-- `Emby.Plugins.WatchTogether.dll`
-- `EmbyWatchTogether.release.manifest`
-- `EmbyWatchTogether.release.manifest.sig`
-
-stable 检查入口使用这三个资产的 `releases/latest/download/<asset>` 地址，不调用 GitHub REST API，因此只获取正式 stable Release；管理员选择 beta 后，更新器通过 GitHub Releases API 在非 draft stable 与 prerelease 中先选择最高规范版本，再只验证该版本的固定资产，随后使用对应规范数字 tag 的固定资产地址。历史低版本资产缺失不会阻断最高版本选择，最高版本自身缺少资产仍 fail closed。两种通道都不能把 API 返回的下载地址直接作为安装来源，且都必须通过同一套签名校验；不能将静态测试描述为真实客户端验收。发布清单必须是严格 UTF-8、LF 换行的 canonical 字段序列（`schema`、`keyId`、`tag`、`version`、`assetName`、`size`、`sha256`）；签名使用 RSA PKCS#1 v1.5 + SHA-256。插件会校验 `keyId` 是否受信任，再以流式 SHA-256、文件大小、程序集名和程序集版本验证 DLL。只有清单验证通过后，安装器的 `sourceUrl` 才使用清单 `tag` 对应的精确地址：`https://github.com/hope140/EmbyWatchTogether/releases/download/<tag>/Emby.Plugins.WatchTogether.dll`；GitHub 资产下载允许官方 CDN 重定向，MD5 仅作为 Emby installer 的二次校验，不是发布信任根。
-
-安装由 Emby 的插件安装器负责，插件不会自行覆盖 DLL，也不会调用重启或关机。安装成功后插件会通知 Emby“等待重启”，仪表盘会出现重启提示；重启前同一版本不会重复安装。正式版 Release 必须包含固定的四个资产：DLL、`EmbyWatchTogether.zip`、发布清单和 detached signature，并且 tag 与三项程序集版本一致。
-
-当前 `ReleaseTrustStore` 已完成生产 bootstrap，包含已审核的公开 `keyId` `prod-2026-08`，并通过不可变的 Ordinal 映射提供验签信任根。匹配 Secret 缺失或错误、未知 key 或签名失败时仍然 fail closed。已有安装若尚未完成信任引导，应按维护者提供的可信人工安装流程先完成一次引导；后续版本才能使用签名自动更新。禁止在文档或仓库写入或提交真实生产私钥、GitHub secret 值、token、本机服务器信息或私人路径；示例不得包含真实生产私钥或 secret 值。
-
-Releases API 查询仍使用 20 秒有界超时；DLL、manifest 和 detached signature 三项固定资产下载使用 60 秒有界超时，以覆盖较慢的 GitHub/CDN 网络。超时调整不改变资产来源、签名、哈希、程序集身份和版本校验，也不改变失败清理与 fail closed 行为。
-
-管理员可在插件管理页配置可选的 GitHub fine-grained token，建议设置有效期，仅保留公开仓库读取所需的只读权限，不申请写权限或额外私有仓库权限。Token 只附加到 beta Releases API 查询，stable 和固定资产下载均不携带 Token。未配置 Token 时 beta 继续使用匿名 API，但会受匿名请求额度影响；管理页只显示“已配置/未配置”状态，不回显 Token，也不写入通用插件配置。
+插件运行时不联网检查 GitHub，也不下载、安装或替换自身程序集。上架后由 Emby Server 负责自动更新。GitHub 的签名发布仍验证构建产物，供人工下载与独立核验。
 
 ## 项目结构
 
