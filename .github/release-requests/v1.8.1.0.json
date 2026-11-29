@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "tag": "v1.8.1.0",
+  "channel": "stable",
+  "keyId": "prod-2026-08",
+  "sourceSha": "9a062d20812d8736df4b14ab82b844a88dbeabab",
+  "ciRunId": 46226007347,
+  "title": "v1.8.1.0 正式版",
+  "notesPath": "docs/releases/v1.8.1.0.md",
+  "notesSha256": "f04ef988dd5d7237e539d4a11dc46e5e644633bcb63177ebbba6ed0eba312320"
+}
