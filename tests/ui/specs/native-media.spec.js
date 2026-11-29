@@ -66,13 +66,47 @@ for (const [name, state, label] of unsafeStates) {
   });
 }
 
-test('Barrier显示正在同步并保留正确剧集', async ({ page }) => {
+test('Barrier显示正在对齐并保留正确剧集', async ({ page }) => {
   await open(page);
   await page.evaluate(() => window.__wtFixture.setState({ State: 'Barrier', StatusReason: 'aligning' }));
   await refresh(page);
-  await expect(page.locator('.wt-roomMediaLabel')).toHaveText('正在同步');
+  await expect(page.locator('.wt-roomMediaLabel')).toHaveText('正在对齐');
   await expect(page.locator('.wt-roomMedia strong')).toHaveText('山海之间');
   await expect(page.locator('.wt-roomMediaDetail')).toHaveText('第 1 季 · 第 3 集');
+});
+
+
+test('room shows the current playback phase and highlights resync only when needed', async ({ page }) => {
+  await open(page, 'waiting');
+  const title = page.locator('.wt-waitingTitle');
+  const resync = page.locator('[data-action="participantResync"]');
+  await expect(title).toHaveText('等待双方打开视频');
+  await expect(resync).toBeVisible();
+  for (const [state, reason, label] of [
+    ['Handoff', 'media_handoff', '正在同步视频'],
+    ['Recovering', 'transient_recovery', '等待连接恢复'],
+    ['Waiting', 'stop_resume_confirmation_required', '需要重新同步'],
+    ['Waiting', 'handoff_failed', '需要重新同步'],
+    ['Waiting', 'participant_resync_failed', '需要重新同步'],
+    ['Barrier', 'command_failed', '播放控制未完成']
+  ]) {
+    await page.evaluate(([State, StatusReason]) => window.__wtFixture.setState({ State, StatusReason }), [state, reason]);
+    await refresh(page);
+    await expect(title).toHaveText(label);
+    if (label === '需要重新同步') await expect(resync).toHaveClass(/button-submit/);
+    else await expect(resync).not.toHaveClass(/button-submit/);
+  }
+  await page.evaluate(() => {
+    const fixture = window.__wtFixture;
+    fixture.setState({ State: 'Watching', StatusReason: 'watching', Eligible: true, Sessions: [
+      { UserId: 'user-a', ItemId: 'item-a', Online: true },
+      { UserId: 'user-b', ItemId: 'item-a', Online: true }
+    ] });
+  });
+  await refresh(page);
+  await expect(resync).not.toHaveClass(/button-submit/);
+  await expect(page.locator('.wt-roomMediaLabel')).toHaveText('正在一起观看');
+  expect(await page.evaluate(() => window.__wtFixture.apiCalls.filter(call => call.method !== 'GET'))).toEqual([]);
 });
 
 test('媒体权限撤回或错误Id立即清标题，后续可重新读取', async ({ page }) => {
@@ -120,6 +154,44 @@ test('慢媒体响应不阻塞下一次State，Waiting后旧片名不能回显',
   await page.waitForTimeout(900);
   await expect(page.locator('.wt-roomMedia')).toBeHidden();
   await expect(page.locator('.wt-roomCard')).not.toContainText('迟到片名');
+});
+
+test('刷新竞态：旧媒体请求挂起时直接显示新影片', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('.wt-roomMedia strong')).toHaveText('山海之间');
+  await page.evaluate(() => {
+    const fixture = window.__wtFixture;
+    fixture.setMedia('item-a', { SeriesName: '迟到的旧影片', BackdropImageTags: ['old-backdrop'] });
+    fixture.setMedia('item-b', { SeriesName: '当前的新影片', BackdropImageTags: ['new-backdrop'] });
+    const getItem = ApiClient.getItem;
+    ApiClient.getItem = (userId, itemId) => {
+      const request = getItem(userId, itemId);
+      if (itemId !== 'item-a') return request;
+      return request.then(item => new Promise(resolve => {
+        fixture.releaseOldMedia = () => resolve(item);
+      }));
+    };
+  });
+  await refresh(page, true);
+  await expect.poll(() => page.evaluate(() => !!window.__wtFixture.releaseOldMedia)).toBe(true);
+
+  await page.evaluate(() => window.__wtFixture.setState({ SyncItemId: 'item-b', Sessions: [
+    { UserId: 'user-a', ItemId: 'item-b', Online: true },
+    { UserId: 'user-b', ItemId: 'item-b', Online: true }
+  ] }));
+  await refresh(page);
+  const title = page.locator('.wt-roomMedia strong');
+  const backdrop = page.locator('.wt-roomBackdrop');
+  await expect(title).toHaveText('当前的新影片');
+  await expect(backdrop).toHaveAttribute('src', /new-backdrop/);
+
+  await page.evaluate(async () => {
+    window.__wtFixture.releaseOldMedia();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  await expect(title).toHaveText('当前的新影片');
+  await expect(backdrop).toHaveAttribute('src', /new-backdrop/);
+  expect((await mediaCalls(page)).filter(call => call.path.endsWith('/item-b'))).toHaveLength(1);
 });
 
 test('切换Item与房间移除均拒绝旧媒体', async ({ page }) => {
@@ -192,7 +264,7 @@ test('切换三页保持单导航，状态未变时焦点与busy稳定', async (
   await open(page, 'admin-member');
   for (let i = 0; i < 3; i++) {
     for (const name of ['Invite', 'Settings', 'Rooms']) {
-      await page.locator('.tabs-viewmenubar a[href*="WatchTogether' + name + 'V35"]').click();
+      await page.locator('.tabs-viewmenubar a[href*="WatchTogether' + name + 'V39"]').click();
       await expect(page.locator('.tabs-viewmenubar a')).toHaveCount(4);
     }
   }
