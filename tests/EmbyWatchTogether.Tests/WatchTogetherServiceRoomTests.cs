@@ -141,6 +141,13 @@ namespace Emby.Plugins.WatchTogether.Tests
         [InlineData("zh", "房间 #")]
         [InlineData("zh-Hant", "房間 #")]
         [InlineData("en", "Room #")]
+        [InlineData("ja", "ルーム #")]
+        [InlineData("ko", "방 #")]
+        [InlineData("ru", "Комната №")]
+        [InlineData("fr", "Salon n° ")]
+        [InlineData("de", "Raum #")]
+        [InlineData("es", "Sala #")]
+        [InlineData("pt", "Sala #")]
         [InlineData(null, "房间 #")]
         [InlineData("unsupported", "房间 #")]
         public void RoomCreationUsesRequestLanguageForBothEntryPoints(string language, string prefix)
@@ -168,6 +175,13 @@ namespace Emby.Plugins.WatchTogether.Tests
         [InlineData("zh")]
         [InlineData("zh-Hant")]
         [InlineData("en")]
+        [InlineData("ja")]
+        [InlineData("ko")]
+        [InlineData("ru")]
+        [InlineData("fr")]
+        [InlineData("de")]
+        [InlineData("es")]
+        [InlineData("pt")]
         public void ExplicitRoomNamesRemainUnchangedForAllLanguages(string language)
         {
             var creator = Guid.NewGuid().ToString("N"); var accepter = Guid.NewGuid().ToString("N");
@@ -635,8 +649,16 @@ namespace Emby.Plugins.WatchTogether.Tests
             sm.Verify(s => s.SendMessageCommand(It.IsAny<string>(), "s1", It.IsAny<MessageCommand>(), It.IsAny<CancellationToken>()), Times.Once);
         }
 
-        [Fact]
-        public void AdministratorControlUsesRecipientLanguagesButCustomMessageIsVerbatim()
+        [Theory]
+        [InlineData("en", "An administrator paused room playback.")]
+        [InlineData("ja", "管理者がルームの再生を一時停止しました。")]
+        [InlineData("ko", "관리자가 방의 재생을 일시 정지했습니다.")]
+        [InlineData("ru", "Администратор приостановил воспроизведение в комнате.")]
+        [InlineData("fr", "Un administrateur a mis la lecture du salon en pause.")]
+        [InlineData("de", "Die Administration hat die Wiedergabe im Raum pausiert.")]
+        [InlineData("es", "Un administrador pausó la reproducción en la sala.")]
+        [InlineData("pt", "Um administrador pausou a reprodução na sala.")]
+        public void AdministratorControlUsesRecipientLanguagesButCustomMessageIsVerbatim(string language, string expectedNotice)
         {
             var u1 = Guid.NewGuid().ToString("N"); var u2 = Guid.NewGuid().ToString("N");
             var manager = new RoomManager();
@@ -652,11 +674,11 @@ namespace Emby.Plugins.WatchTogether.Tests
             try
             {
                 var languages = new NotificationLanguageStore(path, serializer.Object);
-                languages.SetLanguage(u1, "en");
+                languages.SetLanguage(u1, language);
                 SetPluginProperty(plugin, "NotificationLanguages", languages);
                 var service = NewService(u1, true);
                 WithPlugin(plugin, () => service.Post(new ControlRoomRequest { Id = room.Id, Action = "pause" }));
-                sm.Verify(s => s.SendMessageCommand(It.IsAny<string>(), "s1", It.Is<MessageCommand>(m => m.Text == "An administrator paused room playback."), It.IsAny<CancellationToken>()), Times.Once);
+                sm.Verify(s => s.SendMessageCommand(It.IsAny<string>(), "s1", It.Is<MessageCommand>(m => m.Text == expectedNotice), It.IsAny<CancellationToken>()), Times.Once);
                 sm.Verify(s => s.SendMessageCommand(It.IsAny<string>(), "s2", It.Is<MessageCommand>(m => m.Text == "管理员已暂停房间播放"), It.IsAny<CancellationToken>()), Times.Once);
                 sm.Invocations.Clear();
                 const string custom = "管理员已暂停房间播放";
@@ -1858,8 +1880,9 @@ namespace Emby.Plugins.WatchTogether.Tests
 
             Assert.True(GetBoolean(response, "Changed"));
             Assert.Empty(issuer.Issued);
-            // Before leave, notice preparation (rejoin), then notice send revalidation.
-            Assert.Equal(3, sessionReads);
+            // The second read rejoined the participant before pause validation.
+            // The old leave notice is also stale and needs no further session read.
+            Assert.Equal(2, sessionReads);
         }
 
         [Fact]
@@ -1889,6 +1912,115 @@ namespace Emby.Plugins.WatchTogether.Tests
 
             Assert.True(GetBoolean(response, "Changed"));
             Assert.Empty(issuer.Issued);
+        }
+
+
+        [Fact]
+        public void Leave_NotificationSnapshotFailurePreservesPauseAndItsResult()
+        {
+            var primary = Guid.NewGuid().ToString("N");
+            var leaving = Guid.NewGuid().ToString("N");
+            var manager = new RoomManager();
+            var room = manager.CreateRoom("server-1", "", "room", primary,
+                new[] { primary, leaving }, primary);
+            manager.GetRuntime(room.Id).State = RoomState.Watching;
+            var issuer = new RecordingIssuer();
+            var sessionManager = new Mock<ISessionManager>();
+            var sessions = new List<SessionInfo>
+            {
+                NewSession(sessionManager, "primary", primary),
+                NewSession(sessionManager, "leaving", leaving),
+            };
+            bool notificationReadFailed = false;
+            sessionManager.Setup(s => s.Sessions).Returns(() =>
+            {
+                if (issuer.Issued.Count == 1 && !notificationReadFailed)
+                {
+                    notificationReadFailed = true;
+                    throw new InvalidOperationException("notification snapshot unavailable");
+                }
+                return sessions;
+            });
+            using var bridge = new SessionBridge(sessionManager.Object);
+            var plugin = NewPlugin(manager, bridge, issuer, "server-1");
+            SetPluginConfiguration(plugin, new PluginConfiguration { NotifyOnSyncActions = true });
+            var service = NewService(leaving);
+            SetRuntimePlugin(service, plugin);
+
+            var result = service.Post(new LeaveRoomRequest { Id = room.Id });
+
+            Assert.True(notificationReadFailed);
+            Assert.False(room.IsJoined(leaving));
+            Assert.True(GetBoolean(result, "Changed"));
+            Assert.Equal(1, GetInt(result, "PauseAttempted"));
+            Assert.Equal(1, GetInt(result, "PauseSucceeded"));
+            Assert.Equal(0, GetInt(result, "PauseFailed"));
+            Assert.Null(GetString(result, "PauseError"));
+            var pause = Assert.Single(issuer.Issued);
+            Assert.Equal(primary, pause.userId);
+            Assert.Equal(RemoteCommands.Pause, pause.command);
+
+            var retry = service.Post(new LeaveRoomRequest { Id = room.Id });
+            Assert.False(GetBoolean(retry, "Changed"));
+            Assert.Single(issuer.Issued);
+        }
+
+        [Theory]
+        [InlineData("bound", "bound")]
+        [InlineData("retired", null)]
+        [InlineData(null, null)]
+        public void StateAndControl_ResolveTiedClientsOnlyWithCurrentPreviousIdentity(
+            string previousSessionId, string expectedSessionId)
+        {
+            var primary = Guid.NewGuid().ToString("N");
+            var peer = Guid.NewGuid().ToString("N");
+            var manager = new RoomManager();
+            var room = manager.CreateRoom("server-1", "", "room", primary,
+                new[] { primary, peer }, primary);
+            var sessionManager = new Mock<ISessionManager>();
+            var bound = NewSession(sessionManager, "bound", primary);
+            var other = NewSession(sessionManager, "other", primary);
+            var peerSession = NewSession(sessionManager, "peer", peer);
+            var controller = new Mock<ISessionController>();
+            controller.SetupGet(c => c.SupportsMediaControl).Returns(true);
+            bound.SessionControllers = other.SessionControllers = peerSession.SessionControllers = new[] { controller.Object };
+            var stamp = DateTime.UtcNow;
+            bound.LastActivityDate = stamp;
+            other.LastActivityDate = stamp;
+            peerSession.LastActivityDate = stamp;
+            sessionManager.Setup(s => s.Sessions).Returns(new List<SessionInfo> { other, peerSession, bound });
+
+            using var bridge = new SessionBridge(sessionManager.Object);
+            var runtime = manager.GetRuntime(room.Id);
+            runtime.State = RoomState.Watching;
+            if (previousSessionId != null)
+            {
+                var previous = previousSessionId == "bound" ? bound : NewSession(sessionManager, previousSessionId, primary);
+                runtime.Previous[primary] = SessionSnapshot.FromSessionInfo(previous);
+            }
+            runtime.Previous[peer] = SessionSnapshot.FromSessionInfo(peerSession);
+            var issuer = new RecordingIssuer();
+            var plugin = NewPlugin(manager, bridge, issuer, "server-1");
+            SetPluginConfiguration(plugin, new PluginConfiguration { NotifyOnSyncActions = false });
+            var service = NewService(primary, administrator: true);
+            SetRuntimePlugin(service, plugin);
+
+            var state = service.Get(new GetRoomStateRequest { Id = room.Id });
+            var displayedSessions = ((System.Collections.IEnumerable)state.GetType().GetProperty("Sessions")
+                .GetValue(state)).Cast<object>();
+            Assert.Equal(expectedSessionId != null, GetBoolean(state, "Eligible"));
+            Assert.Equal(expectedSessionId, displayedSessions
+                .Where(session => GetString(session, "UserId") == primary)
+                .Select(session => GetString(session, "SessionId"))
+                .SingleOrDefault());
+
+            var result = service.Post(new ControlRoomRequest { Id = room.Id, Action = "pause" });
+
+            Assert.Null(GetString(result, "Error"));
+            Assert.Equal(expectedSessionId, runtime.Pending.TryGetValue(primary, out var selected)
+                ? selected.SessionId : null);
+            Assert.Equal("peer", runtime.Pending[peer].SessionId);
+            Assert.Equal(expectedSessionId != null ? 2 : 1, issuer.Issued.Count);
         }
 
         private static IDisposable EnterRoomGate(RoomManager manager, string roomId)

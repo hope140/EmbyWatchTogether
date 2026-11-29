@@ -41,6 +41,8 @@ namespace Emby.Plugins.WatchTogether
 
         public bool PrimaryPaused { get; set; }
 
+        internal bool RefreshPauseIntentBeforeFirstPause { get; set; }
+
         public string ItemId { get; set; }
 
         /// <summary>
@@ -261,7 +263,7 @@ namespace Emby.Plugins.WatchTogether
 
         public string ItemId { get; set; }
 
-        public long TargetPositionTicks { get; set; }
+        public long? TargetPositionTicks { get; set; }
 
         public DateTimeOffset CreatedAtUtc { get; set; }
     }

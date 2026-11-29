@@ -4,16 +4,18 @@
 
 ## 当前正式版
 
-- [v1.8.0.0 发布说明](v1.8.0.0.md) · [GitHub Release 与下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.0)，多语言界面、管理员后台、邀请体验和同步恢复提示修复。
+- [v1.8.1.0 发布说明](v1.8.1.0.md) · [GitHub Release 与下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.0)：新增界面语言，改进多房间同步及房间操作。
 
 ## 当前测试版
 
-- [v1.7.3.5 测试版说明](v1.7.3.5.md) · [GitHub Pre-release 与下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.3.5)，修复同步恢复后仍显示旧错误。
+- [v1.8.0.5 测试版说明](v1.8.0.5.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.5)。改进多房间同步、命令计时、暂离暂停、结束房间与换集显示。
 
 
 ## 历史正式版
 
-- [v1.7.3.0 发布说明](v1.7.3.0.md) · [GitHub Release 与下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.3.0)
+- [v1.8.0.0 说明](v1.8.0.0.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.0)
+
+- [v1.7.3.0 说明](v1.7.3.0.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.3.0)
 - [v1.7.1.0 说明](v1.7.1.0.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.1.0)
 - [v1.6.1.0](v1.6.1.0.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.6.1.0)
 - [v1.5.0.0](v1.5.0.0.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.5.0.0)
@@ -30,6 +32,11 @@
 
 ## 历史测试版
 
+- [v1.8.0.4 测试版说明](v1.8.0.4.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.4)。新增西班牙语和巴西葡萄牙语。
+- [v1.8.0.3 测试版说明](v1.8.0.3.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.3)。修复等待位置时的暂停、换片恢复时的漏报，以及俄语窄屏按钮溢出。
+- [v1.8.0.2 测试版说明](v1.8.0.2.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.2)。新增日语、韩语、俄语、法语和德语。
+- [v1.8.0.1 测试版说明](v1.8.0.1.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.1)。更新邀请与房间状态显示，修复缺失位置引起的错误跳转。
+- [v1.7.3.5 测试版说明](v1.7.3.5.md) · [GitHub Pre-release 与下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.3.5)，修复同步恢复后仍显示旧错误。
 - [v1.7.3.4 测试版说明](v1.7.3.4.md) · [GitHub Pre-release 与下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.3.4)，房间每秒自动刷新、空邀请码提示和后台双层卡片。
 - [v1.7.3.3 测试版说明](v1.7.3.3.md) · [GitHub Pre-release 与下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.3.3)，管理员后台、本人房间过滤与邀请页反馈。保留简体中文、繁体中文和英文界面。
 - [v1.7.3.1 测试版说明](v1.7.3.1.md) · [GitHub Pre-release](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.3.1)，多语言界面及按账号保存的播放通知语言。
