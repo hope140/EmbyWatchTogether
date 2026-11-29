@@ -125,9 +125,9 @@ docs/                          当前实现说明、排错和协作流程
 
 ## 相关文档
 
-- [返回用户文档 README.md](../README.md)
+- [安装与首次同播](../README.md) · [完整使用指南](user-guide.md)
 - [当前架构](architecture.md)
-- [完整状态机、测试范围和人工验收步骤](watch-together-emby-plugin-plan.md)
+- [当前验证与交接](validation-and-handoff.md) · [历史实现方案](history/README.md)
 
 ### 后台管理的列表范围
 
