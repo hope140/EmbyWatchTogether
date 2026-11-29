@@ -78,6 +78,7 @@ namespace Emby.Plugins.WatchTogether
         // Historical evidence only; never use this to authorize a command.
         // Revoking the playback must not erase a previously observed item.
         internal bool WasOnlineWhenObserved { get; private set; }
+        internal long PlaybackStartSequence { get; set; }
         internal bool HasExplicitPlaybackStart => Termination == null || Termination.HasStarted;
 
         public double PositionSeconds => PositionTicks / (double)TicksPerSecond;
@@ -133,6 +134,7 @@ namespace Emby.Plugins.WatchTogether
             snapshot.HasPlayState = playState != null;
             snapshot.HasPosition = playState?.PositionTicks >= 0;
             snapshot.Termination = termination;
+            snapshot.PlaybackStartSequence = termination?.StartSequence ?? 0;
             snapshot.WasOnlineWhenObserved = snapshot.Online;
             return snapshot;
         }

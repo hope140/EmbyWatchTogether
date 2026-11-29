@@ -114,6 +114,84 @@ namespace Emby.Plugins.WatchTogether.Tests
             Assert.Empty(f.Issuer.Calls);
         }
 
+        [Theory]
+        [InlineData("both")]
+        [InlineData("progress-only")]
+        [InlineData("different-then-progress-only")]
+        [InlineData("invalid-zero-then-progress-only")]
+        [InlineData("reused-id")]
+        public void StopThenReopenWithLargeGap_OnlyTwoVerifiedStartsAllowAutomaticSeek(string scenario)
+        {
+            using var f = new Fixture();
+            var runtime = f.Rooms.GetRuntime(f.Room.Id);
+            var oldPrimary = f.A.GetPlaySessionInfo("p1");
+            var oldFollower = f.B.GetPlaySessionInfo("p2");
+            f.Start(f.A, oldPrimary);
+            f.Start(f.B, oldFollower);
+            f.ServerStop(f.A, oldPrimary);
+            f.ServerStop(f.B, oldFollower);
+            f.Poll(f.Now);
+            f.Poll(f.Now.AddSeconds(3));
+            Assert.Equal(RoomState.Waiting, runtime.State);
+            f.Issuer.Calls.Clear();
+
+            var primary = f.Play(f.A, "p3", 231, item: "43");
+            f.Start(f.A, primary);
+            f.Poll(f.Now.AddSeconds(4));
+            if (scenario == "different-then-progress-only")
+            {
+                var different = f.Play(f.B, "p5", 0, item: "44");
+                f.Start(f.B, different);
+                f.Poll(f.Now.AddSeconds(4.5));
+                f.ServerStop(f.B, different);
+            }
+            var follower = f.Play(f.B, scenario == "reused-id" ? "p2" : "p4", 0, item: "43", paused: false);
+            if (scenario.EndsWith("progress-only", StringComparison.Ordinal)) f.Progress(f.B, follower);
+            else f.Start(f.B, follower);
+            if (scenario == "invalid-zero-then-progress-only")
+            {
+                var saved = primary.NowPlayingItem.RunTimeTicks;
+                primary.NowPlayingItem.RunTimeTicks = 0;
+                primary.PlayState.PositionTicks = 0;
+                f.Poll(f.Now.AddSeconds(4.5));
+                primary.NowPlayingItem.RunTimeTicks = saved;
+                primary.PlayState.PositionTicks = 231 * SessionSnapshot.TicksPerSecond;
+            }
+
+            f.Poll(f.Now.AddSeconds(5));
+            f.Poll(f.Now.AddSeconds(6.25));
+            if (scenario != "both")
+            {
+                Assert.Equal(RoomState.Waiting, runtime.State);
+                Assert.Empty(f.Issuer.Calls);
+                return;
+            }
+
+            Assert.Contains(("u2", RemoteCommands.Pause, (long?)null), f.Issuer.Calls);
+            follower.PlayState.IsPaused = true;
+            f.Poll(f.Now.AddSeconds(6.5));
+            Assert.Contains(("u2", RemoteCommands.Seek, (long?)primary.PlayState.PositionTicks), f.Issuer.Calls);
+            follower.PlayState.PositionTicks = primary.PlayState.PositionTicks;
+            f.Poll(f.Now.AddSeconds(7));
+            Assert.Equal(RoomState.Watching, runtime.State);
+            Assert.DoesNotContain(f.Issuer.Calls, c => c.user == "u1");
+            Assert.DoesNotContain(f.Issuer.Calls, c => c.command == RemoteCommands.Unpause);
+        }
+
+        [Fact]
+        public void DuplicateStartForSamePlayback_DoesNotRenewStartSequence()
+        {
+            using var f = new Fixture();
+            var playback = f.A.GetPlaySessionInfo("p1");
+            f.Start(f.A, playback);
+            var property = typeof(SessionSnapshot).GetProperty("PlaybackStartSequence", BindingFlags.Instance | BindingFlags.NonPublic);
+            long Sequence() => (long)property.GetValue(f.Provider.GetSessionSnapshots().Single(s => s.UserId == "u1"));
+            var seq = Sequence();
+            Assert.True(seq > 0);
+            f.Start(f.A, playback);
+            Assert.Equal(seq, Sequence());
+        }
+
         private sealed class Issuer : ICommandIssuer
         {
             internal readonly List<(string user, string command, long? position)> Calls = new();
@@ -1002,6 +1080,91 @@ namespace Emby.Plugins.WatchTogether.Tests
             Assert.Equal(RoomState.Watching,f.Rooms.GetRuntime(f.Room.Id).State);
             f.Play(f.A,"p1",position+20); f.Polls(7,4);
             Assert.Contains(f.Issuer.Calls,c=>c.user=="u2" && c.command=="Seek" && c.position==(long)((position+20)*10000000));
+        }
+
+        [Theory]
+        [InlineData("neither")]
+        [InlineData("source")]
+        [InlineData("target")]
+        public void PendingSeekRetryCannotCrossAConfirmedStop(string stoppedSide)
+        {
+            using var f = new Fixture();
+            var source = f.A.GetPlaySessionInfo("p1");
+            var target = f.B.GetPlaySessionInfo("p2");
+            f.Start(f.A, source);
+            f.Start(f.B, target);
+            f.Play(f.A, "p1", 800);
+            f.Polls(0, 4);
+            var oldSeek = ("u2", "Seek", (long?)800 * SessionSnapshot.TicksPerSecond);
+            Assert.Single(f.Issuer.Calls, c => c == oldSeek);
+
+            if (stoppedSide != "neither")
+            {
+                var isSource = stoppedSide == "source";
+                var device = isSource ? f.A : f.B;
+                var playback = isSource ? source : target;
+                f.ServerStop(device, playback);
+                device.RemovePlaySession(playback);
+                var replacement = f.Play(device, "fresh", 20);
+                f.Start(device, replacement);
+                if (!isSource) f.Play(f.A, "p1", 40);
+            }
+
+            f.Poll(f.Now.AddSeconds(3.5));
+            Assert.Equal(stoppedSide == "neither" ? 2 : 1, f.Issuer.Calls.Count(c => c == oldSeek));
+        }
+
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void PendingUnpauseRetryOnlyAppliesToOriginalPlayback(bool reopen)
+        {
+            using var f = new Fixture();
+            var old = f.B.GetPlaySessionInfo("p2");
+            f.Start(f.B, old);
+            f.Play(f.A, "p1", paused: false);
+            f.Poll(f.Now);
+            Assert.Single(f.Issuer.Calls, c => c.user == "u2" && c.command == "Unpause");
+
+            if (reopen)
+            {
+                f.ServerStop(f.B, old);
+                f.B.RemovePlaySession(old);
+                f.Start(f.B, f.Play(f.B, "replacement", 300));
+            }
+
+            f.Poll(f.Now.AddSeconds(3.5));
+            Assert.Equal(reopen ? 1 : 2,
+                f.Issuer.Calls.Count(c => c.user == "u2" && c.command == "Unpause"));
+        }
+
+        [Theory]
+        [InlineData(-1, false)]
+        [InlineData(0, true)]
+        [InlineData(1, true)]
+        public void AlignmentDoesNotAcceptAnOlderPauseReport(int timestampOffset, bool accepted)
+        {
+            using var f = new Fixture();
+            var runtime = f.Rooms.GetRuntime(f.Room.Id);
+            runtime.ResetToWaiting();
+            f.Play(f.A, "p1", 80, paused: false);
+            f.Play(f.B, "p2", 0, paused: false);
+            f.Poll(f.Now);
+            Assert.Contains(("u1", "Pause", (long?)null), f.Issuer.Calls);
+
+            f.A.LastActivityDate = f.Now.AddSeconds(timestampOffset).UtcDateTime;
+            f.Play(f.A, "p1", 10);
+            f.Play(f.B, "p2", 0);
+            f.Poll(f.Now.AddSeconds(1));
+            var oldTarget = ("u2", "Seek", (long?)10 * SessionSnapshot.TicksPerSecond);
+            Assert.Equal(accepted, f.Issuer.Calls.Contains(oldTarget));
+            if (accepted) return;
+
+            f.A.LastActivityDate = f.Now.AddSeconds(2).UtcDateTime;
+            f.Play(f.A, "p1", 80);
+            f.Poll(f.Now.AddSeconds(2));
+            Assert.Contains(("u2", "Seek", (long?)80 * SessionSnapshot.TicksPerSecond), f.Issuer.Calls);
         }
 
         [Fact]

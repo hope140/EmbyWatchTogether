@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 
 namespace Emby.Plugins.WatchTogether
@@ -43,6 +44,8 @@ namespace Emby.Plugins.WatchTogether
 
         internal bool RefreshPauseIntentBeforeFirstPause { get; set; }
 
+        internal DateTimeOffset? StartupPauseNotBeforeUtc { get; set; }
+
         public string ItemId { get; set; }
 
         /// <summary>
@@ -52,6 +55,9 @@ namespace Emby.Plugins.WatchTogether
         /// </summary>
         public Dictionary<string, string> SessionIds { get; } =
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        internal Dictionary<string, DateTimeOffset> PauseActivityFloor { get; } =
+            new Dictionary<string, DateTimeOffset>(StringComparer.OrdinalIgnoreCase);
 
         public bool PauseSent { get; set; }
 
@@ -212,6 +218,10 @@ namespace Emby.Plugins.WatchTogether
         public DateTimeOffset IssuedAtUtc { get; set; }
 
         public int Retries { get; set; }
+
+        // Preserve the playback generations that authorized this Seek or Unpause across retries.
+        internal SessionSnapshot[] PlaybackSources { get; set; }
+        internal bool CommandPlaybackEnded => PlaybackSources?.Any(s => s?.PlaybackTerminated == true) == true;
     }
 
     /// <summary>

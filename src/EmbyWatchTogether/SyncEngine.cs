@@ -530,6 +530,7 @@ namespace Emby.Plugins.WatchTogether
                 runtime.PreviousAtUtc = null;
                 runtime.MissingSessionSinceUtc = null;
                 runtime.Error = StoppedPlaybackError;
+                runtime.StopStartSequence = StoppedPlaybackFilter.LatestStartSequence;
                 runtime.RecordDiagnosticEvent(
                     "stop_confirmed", null, RemoteCommands.Stop, "stopped", null, null, now);
                 return Result(room, runtime, eligible);
@@ -545,7 +546,7 @@ namespace Emby.Plugins.WatchTogether
             // stop transition. Once both sides are back near the same position,
             // the next poll is allowed to start a fresh barrier.
             if (runtime.State == RoomState.Waiting &&
-                IsStoppedPlaybackWaitingError(runtime.Error))
+                (runtime.StopStartSequence.HasValue || IsStoppedPlaybackWaitingError(runtime.Error)))
             {
                 if (!eligible)
                     runtime.Error = StoppedPlaybackError;
@@ -553,9 +554,12 @@ namespace Emby.Plugins.WatchTogether
                 {
                     return Result(room, runtime, eligible);
                 }
-                if (sameItem && !HasLargePositionGap(snapshots))
+                bool bothStartedAfterStop = runtime.StopStartSequence.HasValue &&
+                    snapshots.Values.All(s => s.PlaybackStartSequence > runtime.StopStartSequence.Value);
+                if (sameItem && eligible && (!HasLargePositionGap(snapshots) || bothStartedAfterStop))
                 {
                     runtime.Error = null;
+                    runtime.StopStartSequence = null;
                 }
                 else if (sameItem)
                 {
@@ -715,6 +719,19 @@ namespace Emby.Plugins.WatchTogether
                 if (runtime.State != RoomState.Barrier)
                 {
                     StartBarrier(runtime, room, snapshots, now);
+                    // Preview: only the automatic first alignment of a paused host
+                    // and a peer still starting from the beginning. Normal controls,
+                    // a manual resync, and recovery paths keep their old timing.
+                    var primary = snapshots[room.PrimaryUserId];
+                    var follower = snapshots.Values.FirstOrDefault(s =>
+                        !string.Equals(s.UserId, room.PrimaryUserId, StringComparison.OrdinalIgnoreCase));
+                    if (!automaticRetry && primary.IsPaused && follower != null &&
+                        follower.HasPosition && !follower.IsPaused &&
+                        follower.PositionTicks <= SyncConstants.TicksPerSecond / 4)
+                    {
+                        runtime.Barrier.StartupPauseNotBeforeUtc = now.AddSeconds(1);
+                        _logger?.Info($"Room {room.Id}: preview waits 1s before initial follower pause");
+                    }
                 }
 
                 if (automaticRetry)
@@ -3176,6 +3193,10 @@ namespace Emby.Plugins.WatchTogether
             }
         }
 
+        private static bool IsOlderPauseObservation(BarrierState barrier, string userId, SessionSnapshot snapshot) =>
+            snapshot != null && snapshot.LastActivityDateUtc != default &&
+            barrier.PauseActivityFloor.TryGetValue(userId, out var floor) && snapshot.LastActivityDateUtc < floor;
+
         private bool ObservePending(
             RoomRuntime runtime,
             Room room,
@@ -3212,17 +3233,25 @@ namespace Emby.Plugins.WatchTogether
                         pending?.ItemId,
                         snapshot);
 
-                if (!currentIdentity)
+                if (!currentIdentity || pending?.CommandPlaybackEnded == true)
                 {
                     runtime.Pending.Remove(userId);
                     stalePendingCommand = true;
                     continue;
                 }
 
-                if (PendingMatcher.Matches(pending, snapshot))
+                var pauseBarrier = runtime.State == RoomState.Barrier &&
+                    runtime.Barrier?.Stage == BarrierStage.Pause && pending.Command == RemoteCommands.Pause
+                    ? runtime.Barrier : null;
+                if ((pauseBarrier == null || !IsOlderPauseObservation(pauseBarrier, userId, snapshot)) &&
+                    PendingMatcher.Matches(pending, snapshot))
                 {
                     double latencySeconds = Math.Max(0, (now - pending.IssuedAtUtc).TotalSeconds);
                     UpdateAckLatency(runtime, userId, latencySeconds);
+                    if (pauseBarrier != null && snapshot.LastActivityDateUtc != default)
+                    {
+                        pauseBarrier.PauseActivityFloor[userId] = snapshot.LastActivityDateUtc;
+                    }
                     runtime.Pending.Remove(userId);
                     runtime.RecordDiagnosticEvent(
                         "command_acknowledged", userId, pending.Command, "acknowledged",
@@ -3304,7 +3333,7 @@ namespace Emby.Plugins.WatchTogether
                     _logger?.Info(
                         $"Room {room.Id}: pending {pending.Command} for {userId} timed out; " +
                         $"retry {pending.Retries + 1}/{SyncConstants.MaxPendingRetries}");
-                    if (Issue(runtime, room, userId, snapshot, pending.Command, positionTicks, now, out _))
+                    if (Issue(runtime, room, userId, snapshot, pending.Command, positionTicks, now, out _, pending.PlaybackSources))
                     {
                         runtime.RecordDiagnosticEvent(
                             "retry_scheduled", userId, pending.Command, "retry_scheduled",
@@ -3800,19 +3829,23 @@ namespace Emby.Plugins.WatchTogether
             string command,
             long? positionTicks,
             DateTimeOffset now,
-            out string failure)
+            out string failure,
+            SessionSnapshot[] originalPlaybackSources = null)
         {
             ThrowIfStopping();
             failure = null;
+            var commandSources = command == RemoteCommands.Seek || command == RemoteCommands.Unpause
+                ? originalPlaybackSources ?? runtime.CommandSnapshots?.Values.ToArray()
+                : null;
             if ((command == RemoteCommands.Seek || command == RemoteCommands.Unpause) &&
-                HasTerminatedCommandSource(runtime))
+                (HasTerminatedCommandSource(runtime) || originalPlaybackSources?.Any(s => s?.PlaybackTerminated == true) == true))
             {
                 failure = "playback_terminated";
                 return false;
             }
             if (runtime.Pending.TryGetValue(userId, out var existing))
             {
-                if (!HasSameIdentity(existing.SessionId, existing.ItemId, snapshot))
+                if (existing.CommandPlaybackEnded || !HasSameIdentity(existing.SessionId, existing.ItemId, snapshot))
                 {
                     // Never let a command captured for an old device/item suppress
                     // a command for the current snapshot.
@@ -3846,9 +3879,7 @@ namespace Emby.Plugins.WatchTogether
                 positionTicks,
                 issuedAt,
                 out var error,
-                command == RemoteCommands.Seek || command == RemoteCommands.Unpause
-                    ? runtime.CommandSnapshots?.Values.ToArray()
-                    : null,
+                commandSources,
                 timing);
             EnsureCommandObservationCurrent(room, runtime);
 
@@ -3873,6 +3904,7 @@ namespace Emby.Plugins.WatchTogether
                 PositionTicks = positionTicks,
                 IssuedAtUtc = issuedAt,
                 Retries = 0,
+                PlaybackSources = commandSources,
             };
             if (string.Equals(command, RemoteCommands.Seek, StringComparison.Ordinal))
             {
@@ -4247,6 +4279,23 @@ namespace Emby.Plugins.WatchTogether
                     {
                         if (!positionsAvailable) return;
 
+                        if (barrier.StartupPauseNotBeforeUtc.HasValue)
+                        {
+                            var primary = snapshots[barrier.AnchorUserId];
+                            var followerAtStartup = snapshots.First(p =>
+                                !string.Equals(p.Key, barrier.AnchorUserId, StringComparison.OrdinalIgnoreCase)).Value;
+                            if (primary.IsPaused && !followerAtStartup.IsPaused &&
+                                now < barrier.StartupPauseNotBeforeUtc.Value)
+                            {
+                                return;
+                            }
+
+                            barrier.StartupPauseNotBeforeUtc = null;
+                            barrier.PrimaryPaused = primary.IsPaused;
+                            barrier.StartedAtUtc = now;
+                        }
+
+
                         // A missing position may have delayed our first command.
                         // Capture local intent now if the barrier was waiting for it.
                         if (barrier.RefreshPauseIntentBeforeFirstPause)
@@ -4257,6 +4306,10 @@ namespace Emby.Plugins.WatchTogether
                         string issueFailure = null;
                         foreach (var user in members)
                         {
+                            if (snapshots[user].LastActivityDateUtc != default)
+                            {
+                                barrier.PauseActivityFloor[user] = snapshots[user].LastActivityDateUtc;
+                            }
                             if (snapshots[user].IsPaused && !runtime.Pending.ContainsKey(user)) continue;
                             waitingForCommand = true;
                             if (!Issue(
@@ -4290,7 +4343,8 @@ namespace Emby.Plugins.WatchTogether
                         if (waitingForCommand) return;
                     }
 
-                    if (positionsAvailable && runtime.Pending.Count == 0 && members.All(u => snapshots[u].IsPaused))
+                    if (positionsAvailable && runtime.Pending.Count == 0 &&
+                        members.All(u => snapshots[u].IsPaused && !IsOlderPauseObservation(barrier, u, snapshots[u])))
                     {
                         // The primary may continue playing until Emby applies the
                         // pause command. Re-anchor after both acknowledgements so

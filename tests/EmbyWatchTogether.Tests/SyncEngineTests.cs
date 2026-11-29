@@ -4884,7 +4884,7 @@ namespace Emby.Plugins.WatchTogether.Tests
             EnterWatchingWithIssuer(engine, room, issuer);
 
             SetCandidates(
-                Snapshot("s1", "u1", paused: false, position: 50 * SessionSnapshot.TicksPerSecond, itemId: "item-b"),
+                Snapshot("s1", "u1", paused: false, position: 50 * SessionSnapshot.TicksPerSecond, itemId: "item-b", lastActivityDateUtc: _clock.Now),
                 Snapshot("s2", "u2", paused: false, position: 50 * SessionSnapshot.TicksPerSecond, itemId: "item-a"));
             _clock.Advance(1);
             Assert.Equal(RoomState.Handoff, engine.PollOnce(_clock.Now).Single().State);
@@ -4898,15 +4898,15 @@ namespace Emby.Plugins.WatchTogether.Tests
             Assert.Single(issuer.PlayItems);
 
             SetCandidates(
-                Snapshot("s1", "u1", paused: true, position: 50 * SessionSnapshot.TicksPerSecond, itemId: "item-b"),
-                Snapshot("s2", "u2", paused: true, position: 50 * SessionSnapshot.TicksPerSecond, itemId: "item-b"));
+                Snapshot("s1", "u1", paused: true, position: 50 * SessionSnapshot.TicksPerSecond, itemId: "item-b", lastActivityDateUtc: _clock.Now),
+                Snapshot("s2", "u2", paused: true, position: 50 * SessionSnapshot.TicksPerSecond, itemId: "item-b", lastActivityDateUtc: _clock.Now));
             _clock.Advance(1);
             engine.PollOnce(_clock.Now);
             engine.PollOnce(_clock.Now);
 
             SetCandidates(
-                Snapshot("s1", "u1", paused: false, position: 50 * SessionSnapshot.TicksPerSecond, itemId: "item-b"),
-                Snapshot("s2", "u2", paused: false, position: 50 * SessionSnapshot.TicksPerSecond, itemId: "item-b"));
+                Snapshot("s1", "u1", paused: false, position: 50 * SessionSnapshot.TicksPerSecond, itemId: "item-b", lastActivityDateUtc: _clock.Now),
+                Snapshot("s2", "u2", paused: false, position: 50 * SessionSnapshot.TicksPerSecond, itemId: "item-b", lastActivityDateUtc: _clock.Now));
             _clock.Advance(1);
             engine.PollOnce(_clock.Now);
             _clock.Advance(1);
@@ -5015,7 +5015,7 @@ namespace Emby.Plugins.WatchTogether.Tests
 
             _clock.Advance(replacementAfterSeconds - 2.1);
             SetCandidates(
-                Snapshot("s1-new", "u1", paused: false, position: 50 * SessionSnapshot.TicksPerSecond, itemId: "item-b"),
+                Snapshot("s1-new", "u1", paused: false, position: 50 * SessionSnapshot.TicksPerSecond, itemId: "item-b", lastActivityDateUtc: _clock.Now),
                 Snapshot("s2", "u2", paused: false, position: 50 * SessionSnapshot.TicksPerSecond, itemId: "i1"));
             Assert.Equal(RoomState.Handoff, engine.PollOnce(_clock.Now).Single().State);
             Assert.Single(issuer.PlayItems);
@@ -5023,15 +5023,15 @@ namespace Emby.Plugins.WatchTogether.Tests
             ConfirmAutomaticHandoffReady(engine, "s1-new", "item-b", 50 * SessionSnapshot.TicksPerSecond);
 
             SetCandidates(
-                Snapshot("s1-new", "u1", paused: true, position: 50 * SessionSnapshot.TicksPerSecond, itemId: "item-b"),
-                Snapshot("s2", "u2", paused: true, position: 50 * SessionSnapshot.TicksPerSecond, itemId: "item-b"));
+                Snapshot("s1-new", "u1", paused: true, position: 50 * SessionSnapshot.TicksPerSecond, itemId: "item-b", lastActivityDateUtc: _clock.Now),
+                Snapshot("s2", "u2", paused: true, position: 50 * SessionSnapshot.TicksPerSecond, itemId: "item-b", lastActivityDateUtc: _clock.Now));
             _clock.Advance(1);
             engine.PollOnce(_clock.Now);
             engine.PollOnce(_clock.Now);
 
             SetCandidates(
-                Snapshot("s1-new", "u1", paused: false, position: 50 * SessionSnapshot.TicksPerSecond, itemId: "item-b"),
-                Snapshot("s2", "u2", paused: false, position: 50 * SessionSnapshot.TicksPerSecond, itemId: "item-b"));
+                Snapshot("s1-new", "u1", paused: false, position: 50 * SessionSnapshot.TicksPerSecond, itemId: "item-b", lastActivityDateUtc: _clock.Now),
+                Snapshot("s2", "u2", paused: false, position: 50 * SessionSnapshot.TicksPerSecond, itemId: "item-b", lastActivityDateUtc: _clock.Now));
 
             RoomState finalState = RoomState.Barrier;
             for (int attempt = 0; attempt < 5 && finalState != RoomState.Watching; attempt++)
@@ -6624,6 +6624,61 @@ namespace Emby.Plugins.WatchTogether.Tests
                 release.TrySetResult(true);
             }
         }
+
+        [Fact]
+        public void PausedHostStartupPreview_DelaysOnlyTheFollowerPause()
+        {
+            var room = CreateRoom();
+            using var engine = CreateEngine();
+            SetCandidates(Snapshot("s1", "u1", true, 12500000),
+                Snapshot("s2", "u2", false, 0));
+
+            engine.PollOnce(_clock.Now);
+            _clock.Advance(0.5);
+            engine.PollOnce(_clock.Now);
+            Assert.Empty(_issuer.Issued);
+
+            _clock.Advance(0.5);
+            engine.PollOnce(_clock.Now);
+            var command = Assert.Single(_issuer.Issued);
+            Assert.Equal(RemoteCommands.Pause, command.command);
+
+            SetCandidates(Snapshot("s1", "u1", true, 12500000),
+                Snapshot("s2", "u2", true, 10000000));
+            _clock.Advance(0.1);
+            Assert.Equal(RoomState.Watching, engine.PollOnce(_clock.Now).Single().State);
+            Assert.Single(_issuer.Issued);
+        }
+
+        [Fact]
+        public void PausedHostStartupPreview_ExistingPlaybackIsNotDelayed()
+        {
+            CreateRoom();
+            using var engine = CreateEngine();
+            SetCandidates(Snapshot("s1", "u1", true, 60000000),
+                Snapshot("s2", "u2", false, 30000000));
+            engine.PollOnce(_clock.Now);
+            Assert.Equal(RemoteCommands.Pause, Assert.Single(_issuer.Issued).command);
+        }
+
+        [Fact]
+        public void PausedHostStartupPreview_RefreshesIntentIfHostResumesDuringWait()
+        {
+            var room = CreateRoom();
+            using var engine = CreateEngine();
+            SetCandidates(Snapshot("s1", "u1", true, 12500000),
+                Snapshot("s2", "u2", false, 0));
+            engine.PollOnce(_clock.Now);
+            Assert.Empty(_issuer.Issued);
+
+            _clock.Advance(0.2);
+            SetCandidates(Snapshot("s1", "u1", false, 12500000),
+                Snapshot("s2", "u2", false, 2000000));
+            engine.PollOnce(_clock.Now);
+            Assert.False(_rooms.GetRuntime(room.Id).Barrier.PrimaryPaused);
+            Assert.Equal(2, _issuer.Issued.Count);
+        }
+
 
         private void SetCandidates(params SessionSnapshot[] snapshots)
         {

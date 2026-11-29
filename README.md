@@ -11,7 +11,7 @@
 | 通道 | 下载 | 适合谁 |
 | --- | --- | --- |
 | 正式版 | [v1.8.1.0](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.0) · [说明](docs/releases/v1.8.1.0.md) | 首次安装、日常使用 |
-| 测试版 | [v1.8.1.2](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.2) · [说明](docs/releases/v1.8.1.2.md) | 试用新版诊断布局；需手动更新 |
+| 测试版 | [v1.8.1.3](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.3) · [说明](docs/releases/v1.8.1.3.md) | 改进加入同播和重开后的进度对齐；需手动更新 |
 
 ## 安装
 

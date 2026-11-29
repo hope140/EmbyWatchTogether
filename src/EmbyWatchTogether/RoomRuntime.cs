@@ -31,6 +31,7 @@ namespace Emby.Plugins.WatchTogether
         // Last selected inputs for dispatch-time Stop revocation, under the room gate.
         private object _observationOwner;
         internal long LastObservationSequence { get; set; }
+        internal long? StopStartSequence { get; set; }
         internal int LastSnapshotFailureGeneration { get; set; }
         internal int LastSnapshotProtectionGeneration { get; set; }
         internal DateTimeOffset? PollClockStartedAtUtc { get; set; }
@@ -395,6 +396,7 @@ namespace Emby.Plugins.WatchTogether
             bool preserveAutoRepairHistory = Barrier?.FromAutomaticDriftRepair == true;
             State = RoomState.Waiting;
             Error = null;
+            StopStartSequence = null;
             Barrier = null;
             Pending.Clear();
             WaitingPauseRetries.Clear();
