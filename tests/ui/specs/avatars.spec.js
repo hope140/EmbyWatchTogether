@@ -75,7 +75,14 @@ test('成员缺失受限摘要时不读取该头像', async ({ page }) => {
   await open(page);
   await avatarsLoaded(page);
   const before = await page.evaluate(() => window.__wtFixture.avatarCalls.length);
-  await page.evaluate(() => window.__wtFixture.setState({ ParticipantUserIds: ['user-a', 'outside-user'], Participants: [{ Id: 'user-a', Name: 'A', Joined: true }] }));
+  await page.evaluate(() => {
+    const fixture = window.__wtFixture;
+    fixture.setRooms(fixture.getRooms().map(room => ({
+      ...room,
+      ParticipantUserIds: ['user-a', 'outside-user'],
+      Participants: [{ Id: 'user-a', Name: 'A', Joined: true }],
+    })));
+  });
   await refresh(page);
   await expect(page.locator('.wt-participant')).toHaveCount(2);
   const next = await page.evaluate(start => window.__wtFixture.avatarCalls.slice(start), before);

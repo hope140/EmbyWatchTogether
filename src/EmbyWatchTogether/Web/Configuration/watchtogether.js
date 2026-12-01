@@ -4087,6 +4087,7 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         page._wtDiagnosticBusy = {};
         page._wtDiagnosticOpen = {};
         page._wtRoomBusy = {};
+        page._wtRoomOperations = {};
         page._wtRoomsLoading = false;
         page._wtRoomsRequest = null;
         page._wtRoomsSignature = null;
@@ -5815,11 +5816,12 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
 
     // Notifications never participate in the mutation promise chain. Host failures
     // cannot turn a completed operation into a failed request or retry it.
-    function notifyToast(page, text, onUnavailable) {
+    function notifyToast(page, text, onUnavailable, stillRelevant) {
         var generation = page._wtGeneration;
         var route = page._wtVisibleRoute;
         function current() {
-            return pageActionAllowed(page) && page._wtGeneration === generation && page._wtVisibleRoute === route;
+            return pageActionAllowed(page) && page._wtGeneration === generation &&
+                page._wtVisibleRoute === route && (!stillRelevant || stillRelevant());
         }
         function fallback() {
             if (!current()) return;
@@ -5864,6 +5866,13 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         } else {
             delete page._wtRoomBusy[roomId];
         }
+    }
+
+    function beginRoomOperation(page, roomId) {
+        var operation = {};
+        page._wtRoomOperations[roomId] = operation;
+        setRoomBusy(page, roomId, true);
+        return function () { return page._wtRoomOperations[roomId] === operation; };
     }
 
     function createActionButton(page, room, action) {
@@ -6195,6 +6204,14 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         page._wtStateExpiryTimers[roomId] = timer;
     }
 
+    function invalidateRoomPlayback(page, roomId) {
+        clearRoomStateExpiry(page, roomId);
+        page._wtRoomSequences[roomId] = (page._wtRoomSequences[roomId] || 0) + 1;
+        delete page._wtRoomStates[roomId];
+        delete page._wtMediaTargets[roomId];
+        delete page._wtMedia[roomId];
+    }
+
     function loadRoomMedia(page, room) {
         if (!pageActionAllowed(page) || page.ownerDocument.hidden || page._wtVisibleRoute !== 'rooms' ||
             page._wtMediaFlights[room.RoomId]) return;
@@ -6223,8 +6240,7 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
                 target = itemId ? { itemId: itemId, sequence: sequence } : null;
                 page._wtMediaTargets[roomId] = target;
             }
-            // This read is fresher than Rooms, but the endpoint is not an atomic snapshot.
-            renderRooms(page, page._wtRooms || []);
+            updateRoomPresentation(page, room);
             if (!itemId || page.ownerDocument.hidden || page._wtMetadataFlights[roomId] === target ||
                 target.nextMetadataReadAt > Date.now()) return;
             // Preserve the previous metadata request cadence for an unchanged item.
@@ -6467,11 +6483,7 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
                 return idKey(id) === idKey(page._wtIdentity.user);
             }));
         });
-        var renderedRooms = (rooms || []).map(function (room) {
-            var entry = page._wtRoomStates[room.RoomId];
-            return entry && entry.state ? Object.assign({}, room, entry.state) : room;
-        });
-        var signature = JSON.stringify([renderedRooms.map(function (room) {
+        var signature = JSON.stringify([rooms.map(function (room) {
             return [room.RoomId, room.Name, room.State, room.StatusReason, room.ParticipantUserIds, room.PrimaryUserId,
                 room.JoinedParticipantUserIds, room.Participants, room.IsAdmin, room.CanEnd, room.CurrentUserJoined];
         }), page._wtRoomBusy, page._wtRoomFeedback, page._wtIsAdmin, page._wtVisibleRoute]);
@@ -6518,7 +6530,7 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
             return;
         }
 
-        renderedRooms.forEach(function (room) {
+        rooms.forEach(function (room) {
             if (adminList) {
                 var row = createAdminCard(page, room);
                 container.appendChild(row);
@@ -6739,11 +6751,21 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         var cards = scope === 'all' && page._wtVisibleRoute === 'admin';
         var requestedAt = Date.now();
         var request = apiGet(page, 'WatchTogether/Rooms?Scope=' + scope + (cards ? '&IncludePlayback=true' : '')).then(function (rooms) {
+            if (request._wtSupersededByWrite) return;
             var list = Array.isArray(rooms) ? rooms : [];
             if (cards) list.forEach(function (room) {
                 var value = room.Playback;
                 room._wtExpires = value && Number.isFinite(value.ValidForMs)
                     ? requestedAt + Math.min(10000, value.ValidForMs) : 0;
+            });
+            function joinedIds(room) {
+                return JSON.stringify((room.JoinedParticipantUserIds || []).map(idKey).sort());
+            }
+            var byId = new Map(list.map(function (room) { return [room.RoomId, room]; }));
+            (page._wtRooms || page._wtLastRooms || []).forEach(function (previous) {
+                var current = byId.get(previous.RoomId);
+                if (!current || current.CurrentUserJoined !== previous.CurrentUserJoined ||
+                    joinedIds(current) !== joinedIds(previous)) invalidateRoomPlayback(page, previous.RoomId);
             });
             page._wtRooms = list;
             syncInvitationRoomLink(page);
@@ -6752,15 +6774,6 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
             page._wtRoomsRetryAt = 0;
             page._wtLastRooms = list;
             setRoomsStatus(page, '');
-            Object.keys(page._wtRoomStates).forEach(function (roomId) {
-                if (!list.some(function (room) { return room.RoomId === roomId; })) {
-                    page._wtRoomSequences[roomId] = (page._wtRoomSequences[roomId] || 0) + 1;
-                    clearRoomStateExpiry(page, roomId);
-                    delete page._wtRoomStates[roomId];
-                    delete page._wtMediaTargets[roomId];
-                    delete page._wtMedia[roomId];
-                }
-            });
             page._wtDiagnostics = page._wtDiagnostics || {};
             Object.keys(page._wtDiagnostics).forEach(function (roomId) {
                 if (!list.some(function (room) { return room && room.RoomId === roomId; })) {
@@ -6785,6 +6798,7 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
                 setRoomsStatus(page, t('当前用户权限暂时无法确认，请重新打开页面。'));
                 return [];
             }
+            if (request._wtSupersededByWrite) return;
             (page._wtRooms || []).forEach(function (room) {
                 clearRoomStateExpiry(page, room.RoomId);
                 page._wtRoomSequences[room.RoomId] = (page._wtRoomSequences[room.RoomId] || 0) + 1;
@@ -6813,11 +6827,12 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         return request;
     }
 
-    function reloadRoomsAfterDeletion(page) {
-        if (!page._wtRoomsRequest) return loadRooms(page);
-        // The active read started before the delete completed. A read started
-        // after it settles can be shared with another refresh.
-        return page._wtRoomsRequest.then(function () { return page._wtRoomsRequest || loadRooms(page); });
+    function reloadRoomsAfterWrite(page) {
+        var previousRead = page._wtRoomsRequest;
+        if (!previousRead) return loadRooms(page);
+        previousRead._wtSupersededByWrite = true;
+        // Share a read started after the write with any other refresh.
+        return previousRead.then(function () { return page._wtRoomsRequest || loadRooms(page); });
     }
 
     function setButtonBusy(button, isBusy, busyLabel) {
@@ -6853,7 +6868,7 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
     function controlConfirmed(page, roomId, action) {
         if (!pageActionAllowed(page)) return;
         var label = actionLabels[action] || t('操作');
-        setRoomBusy(page, roomId, true);
+        beginRoomOperation(page, roomId);
         clearRoomFeedback(page, roomId);
         roomFeedback(page, roomId, label + t('处理中…'), false, true);
         renderRooms(page, page._wtRooms || []);
@@ -6883,7 +6898,7 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
 
     function participantResync(page, roomId, button) {
         if (!pageActionAllowed(page)) return;
-        setRoomBusy(page, roomId, true);
+        beginRoomOperation(page, roomId);
         clearRoomFeedback(page, roomId);
         roomFeedback(page, roomId, t('正在请求重新同步…'), false, true);
         renderRooms(page, page._wtRooms || []);
@@ -6929,7 +6944,7 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         if (!pageActionAllowed(page)) return;
         var roomName = room.Name || t('未命名房间');
         var ending = room.CanEnd === true;
-        setRoomBusy(page, room.RoomId, true);
+        var stillRelevant = beginRoomOperation(page, room.RoomId);
         roomFeedback(page, room.RoomId, ending ? t('结束中…') : t('删除中…'), false, true);
         renderRooms(page, page._wtRooms || []);
         apiSend(page, 'WatchTogether/Rooms/' + encodeURIComponent(room.RoomId), 'DELETE')
@@ -6937,12 +6952,12 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
                 if (result && result.Deleted === false) {
                     if (page._wtIsAdmin !== true) throw new Error(t('房间不存在或已删除'));
                     clearRoomFeedback(page, room.RoomId);
-                    notifyToast(page, t('房间已结束或已由其他管理员结束'));
-                    return reloadRoomsAfterDeletion(page);
+                    notifyToast(page, t('房间已结束或已由其他管理员结束'), null, stillRelevant);
+                    return reloadRoomsAfterWrite(page);
                 }
                 clearRoomFeedback(page, room.RoomId);
-                notifyToast(page, ending ? t('房间已结束') : t('房间已删除'));
-                return reloadRoomsAfterDeletion(page);
+                notifyToast(page, ending ? t('房间已结束') : t('房间已删除'), null, stillRelevant);
+                return reloadRoomsAfterWrite(page);
             })
             .catch(function (err) {
                 roomFeedback(page, room.RoomId, (ending ? t('结束失败：') : t('删除失败：')) + errorMessage(err), true, true);
@@ -6965,7 +6980,7 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
 
     function membershipConfirmed(page, room, action) {
         if (!pageActionAllowed(page)) return;
-        setRoomBusy(page, room.RoomId, true);
+        var stillRelevant = beginRoomOperation(page, room.RoomId);
         clearRoomFeedback(page, room.RoomId);
         roomFeedback(page, room.RoomId, action === 'join' ? t('加入中…') : t('暂离中…'), false, true);
         renderRooms(page, page._wtRooms || []);
@@ -6978,9 +6993,10 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
                     roomFeedback(page, room.RoomId, text, true, true);
                 } else {
                     clearRoomFeedback(page, room.RoomId);
-                    notifyToast(page, text);
+                    notifyToast(page, text, null, stillRelevant);
                 }
-                return loadRooms(page);
+                invalidateRoomPlayback(page, room.RoomId);
+                return reloadRoomsAfterWrite(page);
             })
             .catch(function (err) {
                 roomFeedback(page, room.RoomId, (action === 'join' ? t('加入') : t('暂离')) + t('失败：') + errorMessage(err), true, true);
