@@ -590,7 +590,8 @@ namespace Emby.Plugins.WatchTogether
                                     !currentSnapshots.TryGetValue(targetUserId, out var current) ||
                                     current == null ||
                                     !current.Online ||
-                                    !HasSameSessionIdentity(beforeLeave, current))
+                                    !HasSameSessionIdentity(beforeLeave, current) ||
+                                    beforeLeave.IsDifferentPlayback(current))
                                 {
                                     pauseError = pauseError ?? "target_session_unavailable";
                                     continue;

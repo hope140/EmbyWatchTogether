@@ -65,6 +65,12 @@ namespace Emby.Plugins.WatchTogether
         // Scalar observations remain frozen. A received Stop may revoke their use.
         internal PlaybackTermination Termination { get; set; }
         internal bool PlaybackTerminated => Termination?.IsStopped ?? false;
+
+        internal bool IsDifferentPlayback(SessionSnapshot current) =>
+            PlaybackTerminated ||
+            (PlaybackStartSequence > 0 && current.PlaybackStartSequence > 0 &&
+             PlaybackStartSequence != current.PlaybackStartSequence);
+
         public bool Stopped { get => _stopped || PlaybackTerminated; private set => _stopped = value; }
 
         public bool SupportsRemoteControl { get; }

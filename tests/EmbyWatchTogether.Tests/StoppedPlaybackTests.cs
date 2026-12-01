@@ -1069,6 +1069,64 @@ namespace Emby.Plugins.WatchTogether.Tests
         }
 
         [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void FollowerAtZero_OnlySamePlaybackIsAManualSeek(bool reopen)
+        {
+            using var f = new Fixture();
+            var follower = f.B.GetPlaySessionInfo("p2");
+            f.Start(f.B, follower);
+            f.Poll(f.Now);
+
+            if (reopen)
+            {
+                f.ServerStop(f.B, follower);
+                f.B.RemovePlaySession(follower);
+                f.Start(f.B, f.Play(f.B, "new-playback", 0));
+            }
+            else
+            {
+                f.Play(f.B, "p2", 0);
+            }
+
+            f.Polls(1, 3);
+
+            var seek = Assert.Single(f.Issuer.Calls, call => call.command == "Seek");
+            Assert.Equal(reopen ? "u2" : "u1", seek.user);
+            Assert.Equal(reopen ? 300 * SessionSnapshot.TicksPerSecond : 0, seek.position);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void PausedReport_OnlySamePlaybackCanCompleteOriginalBarrier(bool reopen)
+        {
+            using var f = new Fixture();
+            var runtime = f.Rooms.GetRuntime(f.Room.Id);
+            runtime.ResetToWaiting();
+            f.Play(f.A, "p1", paused: false);
+            var follower = f.Play(f.B, "p2", paused: false);
+            f.Start(f.B, follower);
+            f.Poll(f.Now);
+            Assert.Equal(2, f.Issuer.Calls.Count(call => call.command == "Pause"));
+
+            f.Play(f.A, "p1");
+            if (reopen)
+            {
+                f.ServerStop(f.B, follower);
+                f.B.RemovePlaySession(follower);
+                f.Start(f.B, f.Play(f.B, "new-playback"));
+            }
+            else
+            {
+                f.Play(f.B, "p2");
+            }
+
+            f.Polls(1, 3);
+            Assert.Equal(reopen ? 0 : 2, f.Issuer.Calls.Count(call => call.command == "Unpause"));
+        }
+
+        [Theory]
         [InlineData(600)]
         [InlineData(1440)]
         public void PausedManualSeekAndContinuousForward_AreStillSynchronized(double position)

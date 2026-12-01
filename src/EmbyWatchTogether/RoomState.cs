@@ -219,7 +219,23 @@ namespace Emby.Plugins.WatchTogether
 
         public int Retries { get; set; }
 
-        // Preserve the playback generations that authorized this Seek or Unpause across retries.
+        internal static PendingCommand ForPlayback(
+            SessionSnapshot target, string userId, string command, long? positionTicks,
+            DateTimeOffset issuedAt, SessionSnapshot[] playbackSources = null)
+        {
+            return new PendingCommand
+            {
+                UserId = userId,
+                SessionId = target.SessionId,
+                ItemId = target.ItemId,
+                Command = command,
+                PositionTicks = positionTicks,
+                IssuedAtUtc = issuedAt,
+                PlaybackSources = playbackSources ?? new[] { target },
+            };
+        }
+
+        // Keep the original playback target and any peer required to authorize a retry.
         internal SessionSnapshot[] PlaybackSources { get; set; }
         internal bool CommandPlaybackEnded => PlaybackSources?.Any(s => s?.PlaybackTerminated == true) == true;
     }

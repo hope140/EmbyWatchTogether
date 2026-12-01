@@ -723,16 +723,8 @@ namespace Emby.Plugins.WatchTogether
                         {
                             if (IsCurrentRoom(room) && room.IsJoined(user))
                             {
-                                runtime.Pending[user] = new PendingCommand
-                                {
-                                    UserId = user,
-                                    SessionId = snapshot.SessionId,
-                                    ItemId = snapshot.ItemId,
-                                    Command = command,
-                                    PositionTicks = null,
-                                    IssuedAtUtc = issuedAt,
-                                    Retries = 0,
-                                };
+                                runtime.Pending[user] = PendingCommand.ForPlayback(
+                                    snapshot, user, command, positionTicks: null, issuedAt);
                                 runtime.RecordDiagnosticEvent(
                                     "manual_action", user, command, "pending", null, null, issuedAt);
                             }

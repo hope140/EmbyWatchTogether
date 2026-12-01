@@ -1803,6 +1803,142 @@ namespace Emby.Plugins.WatchTogether.Tests
                 It.IsAny<CancellationToken>()), Times.Never);
         }
 
+        [Theory]
+        [InlineData("resume", false)]
+        [InlineData("resume", true)]
+        [InlineData("pause", false)]
+        [InlineData("pause", true)]
+        public void Control_RetriesOnlyTheOriginalPlayback(string action, bool reopen)
+        {
+            var primary = Guid.NewGuid().ToString("N");
+            var follower = Guid.NewGuid().ToString("N");
+            var rooms = new RoomManager();
+            var room = rooms.CreateRoom("server-1", "", "room", primary, new[] { primary, follower }, primary);
+            var sessions = new Mock<ISessionManager>();
+            var a = NewRestartableSession(sessions, "primary", primary);
+            var b = NewRestartableSession(sessions, "follower", follower);
+            var controller = new Mock<ISessionController>();
+            controller.SetupGet(c => c.SupportsMediaControl).Returns(true);
+            a.SessionControllers = b.SessionControllers = new[] { controller.Object };
+            a.LastActivityDate = b.LastActivityDate = DateTime.UtcNow;
+            a.PlayState.IsPaused = b.PlayState.IsPaused = true;
+            sessions.Setup(s => s.Sessions).Returns(new[] { a, b });
+            sessions.Setup(s => s.SendPlaystateCommand(It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<PlaystateRequest>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+
+            using var bridge = new SessionBridge(sessions.Object);
+            StartPlayback(sessions, a, a.GetPlaySessionInfo("play-primary"));
+            StartPlayback(sessions, b, b.GetPlaySessionInfo("play-follower"));
+            var issuer = new SessionBridgeCommandIssuer(bridge);
+            var plugin = NewPlugin(rooms, bridge, issuer, "server-1");
+            SetPluginConfiguration(plugin, new PluginConfiguration { NotifyOnSyncActions = false });
+            var service = NewService(primary, administrator: true);
+            using var engine = new SyncEngine(rooms, new SessionBridgeSnapshotProvider(bridge), issuer,
+                () => "server-1", notifyOnSyncActions: false);
+            engine.PollOnce(DateTimeOffset.UtcNow);
+            var runtime = rooms.GetRuntime(room.Id);
+            Assert.Equal(RoomState.Watching, runtime.State);
+
+            a.PlayState.IsPaused = b.PlayState.IsPaused = action == "resume";
+            WithPlugin(plugin, () => service.Post(new ControlRoomRequest { Id = room.Id, Action = action }));
+            var issuedAt = runtime.Pending[follower].IssuedAtUtc;
+            var command = action == "pause" ? PlaystateCommand.Pause : PlaystateCommand.Unpause;
+            void VerifyCount(Times times) => sessions.Verify(s => s.SendPlaystateCommand(
+                It.IsAny<string>(), b.Id, It.Is<PlaystateRequest>(request => request.Command == command),
+                It.IsAny<CancellationToken>()), times);
+
+            VerifyCount(Times.Once());
+            if (reopen) ReopenSameItem(sessions, b);
+
+            engine.PollOnce(issuedAt.AddSeconds(4));
+            VerifyCount(reopen ? Times.Once() : Times.Exactly(2));
+            if (!reopen)
+            {
+                b.PlayState.IsPaused = action == "pause";
+                engine.PollOnce(issuedAt.AddSeconds(4.25));
+                Assert.False(runtime.Pending.ContainsKey(follower));
+            }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Leave_PausesOnlyTheOriginalPlayback(bool reopen)
+        {
+            var primary = Guid.NewGuid().ToString("N");
+            var follower = Guid.NewGuid().ToString("N");
+            var rooms = new RoomManager();
+            var room = rooms.CreateRoom("server-1", "", "room", primary, new[] { primary, follower }, primary);
+            rooms.GetRuntime(room.Id).State = RoomState.Watching;
+
+            var sessions = new Mock<ISessionManager>();
+            var a = NewRestartableSession(sessions, "primary", primary);
+            var b = NewRestartableSession(sessions, "follower", follower);
+            int reads = 0;
+            sessions.Setup(s => s.Sessions).Returns(() =>
+            {
+                if (++reads == 2 && reopen) ReopenSameItem(sessions, a);
+                return new[] { a, b };
+            });
+
+            using var bridge = new SessionBridge(sessions.Object);
+            StartPlayback(sessions, a, a.GetPlaySessionInfo("play-primary"));
+            var issuer = new RecordingIssuer();
+            var plugin = NewPlugin(rooms, bridge, issuer, "server-1");
+            SetPluginConfiguration(plugin, new PluginConfiguration { NotifyOnSyncActions = false });
+            var service = NewService(follower);
+
+            var response = WithPlugin(plugin, () => service.Post(new LeaveRoomRequest { Id = room.Id }));
+            Assert.True(GetBoolean(response, "Changed"));
+            Assert.Equal(reopen ? 0 : 1, issuer.Issued.Count);
+        }
+
+        private static SessionInfo NewRestartableSession(Mock<ISessionManager> sessions, string id, string userId)
+        {
+            var session = new SessionInfo(sessions.Object, Mock.Of<MediaBrowser.Model.Logging.ILogger>())
+            {
+                Id = id,
+                UserId = userId,
+                Capabilities = new ClientCapabilities
+                {
+                    SupportsMediaControl = true,
+                    SupportedCommands = new[] { "Pause", "Unpause", "Seek" },
+                },
+            };
+            session.GetOrAddPlaySessionInfo(new PlaybackProgressInfo
+            {
+                PlaySessionId = "play-" + id,
+                Item = new BaseItemDto { Id = "item-1", RunTimeTicks = 100 * SessionSnapshot.TicksPerSecond },
+                PositionTicks = 10 * SessionSnapshot.TicksPerSecond,
+                PlaybackRate = 1,
+            });
+            return session;
+        }
+
+        private static void ReopenSameItem(Mock<ISessionManager> sessions, SessionInfo session)
+        {
+            var old = session.GetPlaySessionInfo("play-" + session.Id);
+            var item = old.NowPlayingItem;
+            var state = old.PlayState;
+            old.NowPlayingItem = null;
+            old.PlayState = new PlayerStateInfo();
+            sessions.Raise(s => s.PlaybackStopped += null,
+                new PlaybackStopEventArgs { Session = session, PlaySession = old, PlaySessionId = old.Id });
+            session.RemovePlaySession(old);
+            var fresh = session.GetOrAddPlaySessionInfo(new PlaybackProgressInfo
+            {
+                PlaySessionId = "new-playback", Item = item, PositionTicks = state.PositionTicks,
+                PlaybackRate = 1, IsPaused = state.IsPaused,
+            });
+            StartPlayback(sessions, session, fresh);
+        }
+
+        private static void StartPlayback(Mock<ISessionManager> sessions, SessionInfo session, PlaySessionInfo playback)
+        {
+            sessions.Raise(s => s.PlaybackStart += null,
+                new PlaybackProgressEventArgs { Session = session, PlaySession = playback, PlaySessionId = playback.Id });
+        }
+
         [Fact]
         public void Leave_TargetSessionChangesAfterLeave_DoesNotPauseNewSession()
         {

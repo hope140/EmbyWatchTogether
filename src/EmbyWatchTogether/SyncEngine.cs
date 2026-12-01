@@ -579,6 +579,18 @@ namespace Emby.Plugins.WatchTogether
                 runtime.Error = null;
             }
 
+            // Stop and Start can both arrive between polls on the same device and item.
+            // Drop the old comparison and alignment before it can consume an ACK or retry.
+            if (sameItem && (runtime.State == RoomState.Watching || runtime.State == RoomState.Barrier) &&
+                snapshots.Any(pair => runtime.Previous.TryGetValue(pair.Key, out var previous) &&
+                    HasSameIdentity(previous?.SessionId, previous?.ItemId, pair.Value) &&
+                    previous.IsDifferentPlayback(pair.Value) && pair.Value.Online))
+            {
+                RecordAutomaticDriftRepairFailure(runtime, now);
+                runtime.ResetToWaiting();
+                return Result(room, runtime, eligible);
+            }
+
             PruneWaitingPauseRetries(runtime, snapshots);
             bool staleDeferredCommand = DiscardStaleDeferredCommands(
                 runtime,
@@ -3834,11 +3846,12 @@ namespace Emby.Plugins.WatchTogether
         {
             ThrowIfStopping();
             failure = null;
-            var commandSources = command == RemoteCommands.Seek || command == RemoteCommands.Unpause
-                ? originalPlaybackSources ?? runtime.CommandSnapshots?.Values.ToArray()
-                : null;
-            if ((command == RemoteCommands.Seek || command == RemoteCommands.Unpause) &&
-                (HasTerminatedCommandSource(runtime) || originalPlaybackSources?.Any(s => s?.PlaybackTerminated == true) == true))
+            bool usesPair = command == RemoteCommands.Seek || command == RemoteCommands.Unpause;
+            var commandSources = originalPlaybackSources ??
+                (usesPair ? runtime.CommandSnapshots?.Values.ToArray() : null) ??
+                new[] { snapshot };
+            if ((usesPair && HasTerminatedCommandSource(runtime)) ||
+                commandSources.Any(s => s?.PlaybackTerminated == true))
             {
                 failure = "playback_terminated";
                 return false;
@@ -3895,17 +3908,8 @@ namespace Emby.Plugins.WatchTogether
             }
 
             issuedAt = timing?.StartedAtUtc ?? issuedAt;
-            runtime.Pending[userId] = new PendingCommand
-            {
-                UserId = userId,
-                SessionId = snapshot.SessionId,
-                ItemId = snapshot.ItemId,
-                Command = command,
-                PositionTicks = positionTicks,
-                IssuedAtUtc = issuedAt,
-                Retries = 0,
-                PlaybackSources = commandSources,
-            };
+            runtime.Pending[userId] = PendingCommand.ForPlayback(
+                snapshot, userId, command, positionTicks, issuedAt, commandSources);
             if (string.Equals(command, RemoteCommands.Seek, StringComparison.Ordinal))
             {
                 runtime.LastSeekAtUtc[userId] = issuedAt;
