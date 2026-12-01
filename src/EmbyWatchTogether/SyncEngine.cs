@@ -586,8 +586,16 @@ namespace Emby.Plugins.WatchTogether
                     HasSameIdentity(previous?.SessionId, previous?.ItemId, pair.Value) &&
                     previous.IsDifferentPlayback(pair.Value) && pair.Value.Online))
             {
+                // An administrator can already have targeted the new playback
+                // between the reopen and this poll. Keep only those live commands.
+                var currentManual = runtime.Pending.Where(pair => pair.Value?.IsManual == true &&
+                    snapshots.TryGetValue(pair.Key, out var current) && current?.Online == true &&
+                    IsCurrentTarget(pair.Key, pair.Value.SessionId, pair.Value.ItemId, current) &&
+                    !pair.Value.IsSuperseded(snapshots)).ToArray();
                 RecordAutomaticDriftRepairFailure(runtime, now);
                 runtime.ResetToWaiting();
+                foreach (var pending in currentManual)
+                    runtime.Pending[pending.Key] = pending.Value;
                 return Result(room, runtime, eligible);
             }
 
@@ -670,6 +678,12 @@ namespace Emby.Plugins.WatchTogether
             {
                 ScheduleBarrierRetry(runtime, room.Id, "playback command was not acknowledged", now);
                 _logger?.Warn($"Room {room.Id}: pending playback command not acknowledged; waiting for retry");
+                return Result(room, runtime, eligible);
+            }
+
+            if (runtime.State == RoomState.Waiting && runtime.Pending.Values.Any(pending => pending?.IsManual == true))
+            {
+                // Alignment and waiting pauses must wait for live manual commands.
                 return Result(room, runtime, eligible);
             }
 
@@ -3163,7 +3177,7 @@ namespace Emby.Plugins.WatchTogether
                 string.Equals(retry.CapabilityKey, GetPauseCapabilityKey(snapshot), StringComparison.Ordinal);
         }
 
-        private static bool IsCurrentWaitingPauseIdentity(
+        private static bool IsCurrentTarget(
             string userId,
             string sessionId,
             string itemId,
@@ -3221,12 +3235,11 @@ namespace Emby.Plugins.WatchTogether
                 var pending = pair.Value;
                 snapshots.TryGetValue(userId, out var snapshot);
 
-                bool currentIdentity = string.Equals(
-                    pending?.Command,
-                    RemoteCommands.Pause,
-                    StringComparison.Ordinal) &&
-                    runtime.State == RoomState.Waiting
-                    ? IsCurrentWaitingPauseIdentity(
+                bool manual = pending?.IsManual == true;
+                bool waitingPause = runtime.State == RoomState.Waiting && !manual &&
+                    pending?.Command == RemoteCommands.Pause;
+                bool currentIdentity = runtime.State == RoomState.Waiting && (manual || waitingPause)
+                    ? IsCurrentTarget(
                         userId,
                         pending?.SessionId,
                         pending?.ItemId,
@@ -3239,7 +3252,7 @@ namespace Emby.Plugins.WatchTogether
                         pending?.ItemId,
                         snapshot);
 
-                if (!currentIdentity || pending?.CommandPlaybackEnded == true)
+                if (!currentIdentity || pending?.IsSuperseded(snapshots) == true)
                 {
                     runtime.Pending.Remove(userId);
                     stalePendingCommand = true;
@@ -3314,8 +3327,7 @@ namespace Emby.Plugins.WatchTogether
                     continue;
                 }
 
-                if (runtime.State == RoomState.Waiting &&
-                    string.Equals(pending.Command, RemoteCommands.Pause, StringComparison.Ordinal))
+                if (waitingPause)
                 {
                     runtime.Pending.Remove(userId);
                     if (runtime.WaitingPauseRetries.TryGetValue(userId, out var waitingPauseRetry) &&
@@ -3331,6 +3343,9 @@ namespace Emby.Plugins.WatchTogether
                     continue;
                 }
 
+                // A Waiting manual command uses its own limit. Its failure
+                // must not reset another current manual command in this room.
+                bool failureRequiresRealignment = !manual || runtime.State != RoomState.Waiting;
                 if (pending.Retries < SyncConstants.MaxPendingRetries && snapshot != null &&
                     (pending.Command != RemoteCommands.Seek || snapshot.HasPosition))
                 {
@@ -3339,7 +3354,8 @@ namespace Emby.Plugins.WatchTogether
                     _logger?.Info(
                         $"Room {room.Id}: pending {pending.Command} for {userId} timed out; " +
                         $"retry {pending.Retries + 1}/{SyncConstants.MaxPendingRetries}");
-                    if (Issue(runtime, room, userId, snapshot, pending.Command, positionTicks, now, out _, pending.PlaybackSources))
+                    if (Issue(runtime, room, userId, snapshot, pending.Command, positionTicks, now, out _,
+                        pending.PlaybackSources, isManual: manual))
                     {
                         runtime.RecordDiagnosticEvent(
                             "retry_scheduled", userId, pending.Command, "retry_scheduled",
@@ -3355,7 +3371,7 @@ namespace Emby.Plugins.WatchTogether
                     }
                     else
                     {
-                        failed = true;
+                        failed |= failureRequiresRealignment;
                         seekFailed |= pending.Command == RemoteCommands.Seek;
                         nonSeekFailed |= pending.Command != RemoteCommands.Seek;
                     }
@@ -3363,7 +3379,7 @@ namespace Emby.Plugins.WatchTogether
                 else
                 {
                     runtime.Pending.Remove(userId);
-                    failed = true;
+                    failed |= failureRequiresRealignment;
                     seekFailed |= pending.Command == RemoteCommands.Seek;
                     nonSeekFailed |= pending.Command != RemoteCommands.Seek;
                     LogPendingUnacknowledged(
@@ -3836,11 +3852,12 @@ namespace Emby.Plugins.WatchTogether
             long? positionTicks,
             DateTimeOffset now,
             out string failure,
-            SessionSnapshot[] originalPlaybackSources = null)
+            SessionSnapshot[] originalPlaybackSources = null,
+            bool isManual = false)
         {
             ThrowIfStopping();
             failure = null;
-            bool usesPair = command == RemoteCommands.Seek || command == RemoteCommands.Unpause;
+            bool usesPair = !isManual && (command == RemoteCommands.Seek || command == RemoteCommands.Unpause);
             var commandSources = originalPlaybackSources ??
                 (usesPair ? runtime.CommandSnapshots?.Values.ToArray() : null) ??
                 new[] { snapshot };
@@ -3852,7 +3869,8 @@ namespace Emby.Plugins.WatchTogether
             }
             if (runtime.Pending.TryGetValue(userId, out var existing))
             {
-                if (existing.CommandPlaybackEnded || !HasSameIdentity(existing.SessionId, existing.ItemId, snapshot))
+                if (existing.IsSuperseded(runtime.CommandSnapshots) ||
+                    !HasSameIdentity(existing.SessionId, existing.ItemId, snapshot))
                 {
                     // Never let a command captured for an old device/item suppress
                     // a command for the current snapshot.
@@ -3903,7 +3921,7 @@ namespace Emby.Plugins.WatchTogether
 
             issuedAt = timing?.StartedAtUtc ?? issuedAt;
             runtime.Pending[userId] = PendingCommand.ForPlayback(
-                snapshot, userId, command, positionTicks, issuedAt, commandSources);
+                snapshot, userId, command, positionTicks, issuedAt, commandSources, isManual);
             if (string.Equals(command, RemoteCommands.Seek, StringComparison.Ordinal))
             {
                 runtime.LastSeekAtUtc[userId] = issuedAt;

@@ -1804,11 +1804,24 @@ namespace Emby.Plugins.WatchTogether.Tests
         }
 
         [Theory]
-        [InlineData("resume", false)]
-        [InlineData("resume", true)]
-        [InlineData("pause", false)]
-        [InlineData("pause", true)]
-        public void Control_RetriesOnlyTheOriginalPlayback(string action, bool reopen)
+        [InlineData("resume", "same-playback")]
+        [InlineData("pause", "same-playback")]
+        [InlineData("resume", "no-start-evidence")]
+        [InlineData("resume", "new-before-poll")]
+        [InlineData("pause", "new-before-poll")]
+        [InlineData("resume", "new-before-late-stop")]
+        [InlineData("pause", "new-before-late-stop")]
+        [InlineData("resume", "new-after-poll")]
+        [InlineData("resume", "old-watching")]
+        [InlineData("pause", "old-watching")]
+        [InlineData("resume", "old-waiting-stop-first")]
+        [InlineData("pause", "old-waiting-stop-first")]
+        [InlineData("resume", "old-waiting-start-first")]
+        [InlineData("pause", "old-waiting-start-first")]
+        [InlineData("resume", "old-waiting-start-first", true)]
+        [InlineData("pause", "old-waiting-start-first", true)]
+        public void Control_ConfirmsAndRetriesOnlyTheOriginalPlayback(
+            string action, string scenario, bool replacementMatchesCommand = false)
         {
             var primary = Guid.NewGuid().ToString("N");
             var follower = Guid.NewGuid().ToString("N");
@@ -1828,18 +1841,42 @@ namespace Emby.Plugins.WatchTogether.Tests
 
             using var bridge = new SessionBridge(sessions.Object);
             StartPlayback(sessions, a, a.GetPlaySessionInfo("play-primary"));
-            StartPlayback(sessions, b, b.GetPlaySessionInfo("play-follower"));
+            if (scenario != "no-start-evidence")
+                StartPlayback(sessions, b, b.GetPlaySessionInfo("play-follower"));
             var issuer = new SessionBridgeCommandIssuer(bridge);
             var plugin = NewPlugin(rooms, bridge, issuer, "server-1");
             SetPluginConfiguration(plugin, new PluginConfiguration { NotifyOnSyncActions = false });
             var service = NewService(primary, administrator: true);
             using var engine = new SyncEngine(rooms, new SessionBridgeSnapshotProvider(bridge), issuer,
                 () => "server-1", notifyOnSyncActions: false);
+            bool waiting = scenario.StartsWith("old-waiting", StringComparison.Ordinal);
+            if (waiting) a.PlayState.PlaybackRate = 1.5;
             engine.PollOnce(DateTimeOffset.UtcNow);
             var runtime = rooms.GetRuntime(room.Id);
-            Assert.Equal(RoomState.Watching, runtime.State);
+            Assert.Equal(waiting ? RoomState.Waiting : RoomState.Watching, runtime.State);
+
+            bool staysCurrent = !scenario.StartsWith("old-", StringComparison.Ordinal);
+            Action reportStop = null;
+            if (scenario.StartsWith("new-", StringComparison.Ordinal))
+            {
+                reportStop = ReopenSameItem(sessions, b, stopBeforeStart: scenario != "new-before-late-stop");
+                if (scenario == "new-after-poll")
+                {
+                    engine.PollOnce(DateTimeOffset.UtcNow);
+                    engine.PollOnce(DateTimeOffset.UtcNow);
+                    Assert.Equal(RoomState.Watching, runtime.State);
+                }
+            }
 
             a.PlayState.IsPaused = b.PlayState.IsPaused = action == "resume";
+            if (action == "pause" && scenario == "same-playback")
+            {
+                // Observe the normal player resume before the administrator requests Pause.
+                engine.PollOnce(DateTimeOffset.UtcNow);
+                engine.PollOnce(DateTimeOffset.UtcNow);
+                Assert.Empty(runtime.Pending);
+                sessions.Invocations.Clear();
+            }
             WithPlugin(plugin, () => service.Post(new ControlRoomRequest { Id = room.Id, Action = action }));
             var issuedAt = runtime.Pending[follower].IssuedAtUtc;
             var command = action == "pause" ? PlaystateCommand.Pause : PlaystateCommand.Unpause;
@@ -1848,16 +1885,38 @@ namespace Emby.Plugins.WatchTogether.Tests
                 It.IsAny<CancellationToken>()), times);
 
             VerifyCount(Times.Once());
-            if (reopen) ReopenSameItem(sessions, b);
-
-            engine.PollOnce(issuedAt.AddSeconds(4));
-            VerifyCount(reopen ? Times.Once() : Times.Exactly(2));
-            if (!reopen)
+            if (!staysCurrent)
             {
-                b.PlayState.IsPaused = action == "pause";
-                engine.PollOnce(issuedAt.AddSeconds(4.25));
-                Assert.False(runtime.Pending.ContainsKey(follower));
+                reportStop = ReopenSameItem(sessions, b, stopBeforeStart: scenario != "old-waiting-start-first");
+                if (replacementMatchesCommand) b.PlayState.IsPaused = action == "pause";
+                if (waiting) a.PlayState.IsPaused = true;
             }
+
+            engine.PollOnce(issuedAt.AddMilliseconds(250));
+            if (staysCurrent) reportStop?.Invoke();
+            if (scenario != "old-watching") engine.PollOnce(issuedAt.AddSeconds(4));
+            VerifyCount(staysCurrent ? Times.Exactly(2) : Times.Once());
+            if (!staysCurrent)
+            {
+                reportStop();
+                var diagnostics = SyncDiagnostics.Build(room, runtime, "server-1", "test", "waiting",
+                    issuedAt.AddSeconds(4));
+                Assert.DoesNotContain(diagnostics.Events, evt =>
+                    evt.Alias == SyncDiagnostics.AliasFor(room, follower) && evt.Type == "command_acknowledged" &&
+                    evt.Command == command.ToString());
+                return;
+            }
+
+            Assert.Equal(1, runtime.Pending[follower].Retries);
+            Assert.All(sessions.Invocations.Where(call => call.Method.Name == "SendPlaystateCommand"),
+                call => Assert.Equal(command, ((PlaystateRequest)call.Arguments[2]).Command));
+            a.PlayState.IsPaused = b.PlayState.IsPaused = action == "pause";
+            var acknowledgedAt = issuedAt.AddSeconds(4.25);
+            engine.PollOnce(acknowledgedAt);
+            var acknowledged = SyncDiagnostics.Build(room, runtime, "server-1", "test", "watching", acknowledgedAt);
+            Assert.Contains(acknowledged.Events, evt =>
+                evt.Alias == SyncDiagnostics.AliasFor(room, follower) && evt.Type == "command_acknowledged" &&
+                evt.Command == command.ToString());
         }
 
         [Theory]
@@ -1915,15 +1974,24 @@ namespace Emby.Plugins.WatchTogether.Tests
             return session;
         }
 
-        private static void ReopenSameItem(Mock<ISessionManager> sessions, SessionInfo session)
+        private static Action ReopenSameItem(
+            Mock<ISessionManager> sessions, SessionInfo session, bool stopBeforeStart = true)
         {
             var old = session.GetPlaySessionInfo("play-" + session.Id);
             var item = old.NowPlayingItem;
             var state = old.PlayState;
             old.NowPlayingItem = null;
             old.PlayState = new PlayerStateInfo();
-            sessions.Raise(s => s.PlaybackStopped += null,
-                new PlaybackStopEventArgs { Session = session, PlaySession = old, PlaySessionId = old.Id });
+            bool reported = false;
+            void ReportStop()
+            {
+                if (reported) return;
+                reported = true;
+                sessions.Raise(s => s.PlaybackStopped += null,
+                    new PlaybackStopEventArgs { Session = session, PlaySession = old, PlaySessionId = old.Id });
+            }
+
+            if (stopBeforeStart) ReportStop();
             session.RemovePlaySession(old);
             var fresh = session.GetOrAddPlaySessionInfo(new PlaybackProgressInfo
             {
@@ -1931,6 +1999,7 @@ namespace Emby.Plugins.WatchTogether.Tests
                 PlaybackRate = 1, IsPaused = state.IsPaused,
             });
             StartPlayback(sessions, session, fresh);
+            return ReportStop;
         }
 
         private static void StartPlayback(Mock<ISessionManager> sessions, SessionInfo session, PlaySessionInfo playback)

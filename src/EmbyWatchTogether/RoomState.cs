@@ -221,7 +221,7 @@ namespace Emby.Plugins.WatchTogether
 
         internal static PendingCommand ForPlayback(
             SessionSnapshot target, string userId, string command, long? positionTicks,
-            DateTimeOffset issuedAt, SessionSnapshot[] playbackSources = null)
+            DateTimeOffset issuedAt, SessionSnapshot[] playbackSources = null, bool isManual = false)
         {
             return new PendingCommand
             {
@@ -231,13 +231,22 @@ namespace Emby.Plugins.WatchTogether
                 Command = command,
                 PositionTicks = positionTicks,
                 IssuedAtUtc = issuedAt,
+                IsManual = isManual,
                 PlaybackSources = playbackSources ?? new[] { target },
             };
         }
 
         // Keep the original playback target and any peer required to authorize a retry.
         internal SessionSnapshot[] PlaybackSources { get; set; }
+        internal bool IsManual { get; private set; }
+
         internal bool CommandPlaybackEnded => PlaybackSources?.Any(s => s?.PlaybackTerminated == true) == true;
+
+        internal bool IsSuperseded(IReadOnlyDictionary<string, SessionSnapshot> snapshots) =>
+            CommandPlaybackEnded || (snapshots != null && PlaybackSources?.Any(source =>
+                !string.IsNullOrEmpty(source?.UserId) &&
+                snapshots.TryGetValue(source.UserId, out var current) && current != null &&
+                source.IsDifferentPlayback(current)) == true);
     }
 
     /// <summary>
