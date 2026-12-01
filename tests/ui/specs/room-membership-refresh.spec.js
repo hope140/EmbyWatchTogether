@@ -118,3 +118,70 @@ test('新加入完成后，同房间较早的暂离通知不会迟到显示', as
   });
   await expect.poll(() => page.evaluate(() => window.__wtFixture.toasts)).toEqual(['已加入，请双方打开同一视频。']);
 });
+
+for (const feedback of ['late-toast', 'pause-failure', 'fallback']) {
+  test(`两标签页重新加入后清理同房间的旧暂离提示 ${feedback}`, async ({ context, page }) => {
+    let joined = true;
+    await context.exposeFunction('readSharedMembership', () => joined);
+    await context.exposeFunction('writeSharedMembership', value => { joined = value; });
+    const otherTab = await context.newPage();
+
+    async function open(tab, toastMode, pauseFailure = false) {
+      await tab.goto('/?scenario=active&toast_mode=' + toastMode);
+      await expect(tab.locator('[data-act=leave]')).toBeEnabled();
+      await tab.evaluate(failPause => {
+        const fixture = window.__wtFixture;
+        const get = ApiClient.getJSON;
+        const send = ApiClient.fetch;
+        ApiClient.getJSON = async path => {
+          if (path.startsWith('WatchTogether/Rooms?')) {
+            const joined = await window.readSharedMembership();
+            fixture.setRooms(fixture.getRooms().map(room => ({
+              ...room, CurrentUserJoined: joined,
+              JoinedParticipantUserIds: joined ? ['user-a', 'user-b'] : ['user-b'],
+              Participants: room.Participants.map(member => member.Id === 'user-a' ? { ...member, Joined: joined } : member)
+            })));
+          }
+          return get(path);
+        };
+        ApiClient.fetch = async options => {
+          const joining = options.url.endsWith('/Join');
+          const leaving = options.url.endsWith('/Leave');
+          if (joining || leaving) await window.writeSharedMembership(joining);
+          const response = await send(options);
+          return leaving && failPause ? { ...response, PauseSucceeded: 0, PauseFailed: 1 } : response;
+        };
+      }, pauseFailure);
+    }
+
+    await open(page, feedback === 'fallback' ? 'missing' : 'slow', feedback === 'pause-failure');
+    await open(otherTab, 'default');
+    const fallback = page.locator('#wtSuccessFallback');
+    const alert = page.locator('.wt-roomFeedback');
+    await page.locator('[data-act=leave]').click();
+    await page.locator('[data-confirm=ok]').click();
+    await expect(page.locator('[data-act=join]')).toBeEnabled();
+
+    if (feedback === 'pause-failure') await expect(alert).toContainText('已暂离，对方暂停失败');
+    if (feedback === 'fallback') await expect(fallback).toContainText('已暂离');
+    if (feedback === 'late-toast')
+      await expect.poll(() => page.evaluate(() => typeof window.__wtFixture.finishToast)).toBe('function');
+
+    await otherTab.evaluate(() => window.__wtFixture.refresh());
+    await otherTab.locator('[data-act=join]').click();
+    await expect(otherTab.locator('[data-act=leave]')).toBeEnabled();
+    await page.evaluate(() => window.__wtFixture.refresh());
+    await expect(page.locator('[data-act=leave]')).toBeEnabled();
+
+    if (feedback === 'late-toast') {
+      await page.evaluate(async () => {
+        window.__wtFixture.finishToast();
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
+    }
+    expect(await page.evaluate(() => window.__wtFixture.toasts)).toEqual([]);
+    await expect(fallback).toBeEmpty();
+    await expect(alert).toBeEmpty();
+    await otherTab.close();
+  });
+}

@@ -5814,6 +5814,16 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         page._wtRoomFeedback = {};
     }
 
+    function appendSuccessFallback(page, text, roomId) {
+        var region = page.querySelector('#wtSuccessFallback');
+        if (!region) return;
+        var message = document.createElement('p');
+        message.className = 'fieldDescription';
+        if (roomId !== undefined) message.dataset.roomMembership = roomId;
+        message.textContent = text;
+        region.appendChild(message);
+    }
+
     // Notifications never participate in the mutation promise chain. Host failures
     // cannot turn a completed operation into a failed request or retry it.
     function notifyToast(page, text, onUnavailable, stillRelevant) {
@@ -5826,12 +5836,7 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         function fallback() {
             if (!current()) return;
             if (onUnavailable) { onUnavailable(text); return; }
-            var region = page.querySelector('#wtSuccessFallback');
-            if (!region) return;
-            var message = document.createElement('p');
-            message.className = 'fieldDescription';
-            message.textContent = text;
-            region.appendChild(message);
+            appendSuccessFallback(page, text);
         }
         Promise.resolve().then(function () {
             if (!current()) return;
@@ -5868,11 +5873,20 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         }
     }
 
+    function clearMembershipFallback(page, roomId) {
+        page.querySelectorAll('#wtSuccessFallback [data-room-membership]').forEach(function (notice) {
+            if (notice.dataset.roomMembership === roomId) notice.remove();
+        });
+    }
+
     function beginRoomOperation(page, roomId) {
-        var operation = {};
+        var operation = {
+            current: function () { return page._wtRoomOperations[roomId] === operation; }
+        };
         page._wtRoomOperations[roomId] = operation;
+        clearMembershipFallback(page, roomId);
         setRoomBusy(page, roomId, true);
-        return function () { return page._wtRoomOperations[roomId] === operation; };
+        return operation;
     }
 
     function createActionButton(page, room, action) {
@@ -6762,6 +6776,20 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
                 return JSON.stringify((room.JoinedParticipantUserIds || []).map(idKey).sort());
             }
             var byId = new Map(list.map(function (room) { return [room.RoomId, room]; }));
+            // A successful list read can observe a membership change from another tab.
+            if (Array.isArray(rooms)) {
+                Object.keys(page._wtRoomOperations).forEach(function (roomId) {
+                    var operation = page._wtRoomOperations[roomId];
+                    if (operation.joined === undefined) return;
+                    var current = byId.get(roomId);
+                    if (!current || (typeof current.CurrentUserJoined === 'boolean' &&
+                        current.CurrentUserJoined !== operation.joined)) {
+                        delete page._wtRoomOperations[roomId];
+                        clearRoomFeedback(page, roomId);
+                        clearMembershipFallback(page, roomId);
+                    }
+                });
+            }
             (page._wtRooms || page._wtLastRooms || []).forEach(function (previous) {
                 var current = byId.get(previous.RoomId);
                 if (!current || current.CurrentUserJoined !== previous.CurrentUserJoined ||
@@ -6944,7 +6972,7 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         if (!pageActionAllowed(page)) return;
         var roomName = room.Name || t('未命名房间');
         var ending = room.CanEnd === true;
-        var stillRelevant = beginRoomOperation(page, room.RoomId);
+        var stillRelevant = beginRoomOperation(page, room.RoomId).current;
         roomFeedback(page, room.RoomId, ending ? t('结束中…') : t('删除中…'), false, true);
         renderRooms(page, page._wtRooms || []);
         apiSend(page, 'WatchTogether/Rooms/' + encodeURIComponent(room.RoomId), 'DELETE')
@@ -6980,12 +7008,13 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
 
     function membershipConfirmed(page, room, action) {
         if (!pageActionAllowed(page)) return;
-        var stillRelevant = beginRoomOperation(page, room.RoomId);
+        var operation = beginRoomOperation(page, room.RoomId);
         clearRoomFeedback(page, room.RoomId);
         roomFeedback(page, room.RoomId, action === 'join' ? t('加入中…') : t('暂离中…'), false, true);
         renderRooms(page, page._wtRooms || []);
         apiSend(page, 'WatchTogether/Rooms/' + encodeURIComponent(room.RoomId) + '/' + (action === 'join' ? 'Join' : 'Leave'), 'POST')
             .then(function (result) {
+                operation.joined = action === 'join';
                 var text = action === 'join'
                     ? t('已加入，请双方打开同一视频。')
                     : getLeaveFeedback(result);
@@ -6993,12 +7022,15 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
                     roomFeedback(page, room.RoomId, text, true, true);
                 } else {
                     clearRoomFeedback(page, room.RoomId);
-                    notifyToast(page, text, null, stillRelevant);
+                    notifyToast(page, text, function (message) {
+                        appendSuccessFallback(page, message, room.RoomId);
+                    }, operation.current);
                 }
                 invalidateRoomPlayback(page, room.RoomId);
                 return reloadRoomsAfterWrite(page);
             })
             .catch(function (err) {
+                operation.joined = action !== 'join';
                 roomFeedback(page, room.RoomId, (action === 'join' ? t('加入') : t('暂离')) + t('失败：') + errorMessage(err), true, true);
             })
             .then(function () {

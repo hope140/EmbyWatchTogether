@@ -252,7 +252,23 @@ function page() {
       if (path.indexOf('/Accept') >= 0) return delay({ Status: 'accepted', Accepted: true });
       if (path.indexOf('/Action') >= 0) return delay({ Users: ['user-a'] });
       if (path.indexOf('/Resync') >= 0) return delay({ Status: 'accepted' });
-      if (path.indexOf('/Leave') >= 0) return delay({ PauseAttempted: 1, PauseSucceeded: 1, PauseFailed: 0 });
+      if (path.endsWith('/Join') || path.endsWith('/Leave')) {
+        var roomId = decodeURIComponent(path.split('/')[2]);
+        var joined = path.endsWith('/Join');
+        rooms = rooms.map(function (room) {
+          if (room.RoomId !== roomId) return room;
+          var joinedIds = room.JoinedParticipantUserIds.filter(function (id) { return id !== accountId; });
+          if (joined) joinedIds.push(accountId);
+          return Object.assign({}, room, {
+            CurrentUserJoined: joined, JoinedParticipantUserIds: joinedIds,
+            Participants: room.Participants.map(function (member) {
+              return member.Id === accountId ? Object.assign({}, member, { Joined: joined }) : member;
+            }),
+            State: 'Waiting', StatusReason: joined ? 'waiting_for_playback' : 'member_left',
+          });
+        });
+        return delay(joined ? {} : { PauseAttempted: 1, PauseSucceeded: 1, PauseFailed: 0 });
+      }
       return delay({});
     }
     window.__wtFixture = { apiCalls: apiCalls, languageCalls: languageCalls, errors: [], getRooms: function () { return rooms; }, config: config,

@@ -19,7 +19,7 @@ for (const mode of ['function', 'default']) {
     await page.locator('[data-confirm=ok]').click();
     await expect.poll(() => mutations(page)).toHaveLength(1);
     expect((await mutations(page))[0].path).toMatch(/\/Leave$/);
-    await expect(page.locator('[data-act=leave]')).toBeEnabled();
+    await expect(page.locator('[data-act=join]')).toBeEnabled();
   });
 }
 
