@@ -703,10 +703,7 @@ namespace Emby.Plugins.WatchTogether
                     // another item. Do not seek across item boundaries; pause
                     // any active peer(s) once the pair is no longer eligible.
                     // PauseOtherWhenWaiting keeps the solo-player guard.
-                    PauseOtherWhenWaiting(runtime, room, snapshots, now);
-                    runtime.State = RoomState.Waiting;
-                    runtime.Barrier = null;
-                    runtime.Previous.Clear();
+                    WaitForEligiblePlayback(runtime, room, snapshots, now);
                 }
             }
             else if (eligible)
@@ -758,10 +755,7 @@ namespace Emby.Plugins.WatchTogether
                 // Waiting is also the safe state for a different-item pair:
                 // pause active sessions instead of trying to seek one item to
                 // the other. The helper avoids interrupting a solo player.
-                PauseOtherWhenWaiting(runtime, room, snapshots, now);
-                runtime.State = RoomState.Waiting;
-                runtime.Barrier = null;
-                runtime.Previous.Clear();
+                WaitForEligiblePlayback(runtime, room, snapshots, now);
             }
 
             return Result(room, runtime, eligible);
@@ -4576,6 +4570,18 @@ namespace Emby.Plugins.WatchTogether
 
                     return;
             }
+        }
+
+        private void WaitForEligiblePlayback(
+            RoomRuntime runtime,
+            Room room,
+            IReadOnlyDictionary<string, SessionSnapshot> snapshots,
+            DateTimeOffset now)
+        {
+            PauseOtherWhenWaiting(runtime, room, snapshots, now);
+            runtime.State = RoomState.Waiting;
+            runtime.Barrier = null;
+            runtime.Previous.Clear();
         }
 
         private void PauseOtherWhenWaiting(
