@@ -11,7 +11,7 @@ Watch together with another person on the same Emby Server using separate accoun
 | Channel | Download | For whom |
 | --- | --- | --- |
 | Stable | [v1.8.1.0](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.0) · [notes](docs/releases/v1.8.1.0.md) | First installs and everyday use |
-| Beta | [v1.8.1.3](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.3) · [notes](docs/releases/v1.8.1.3.md) | Improved alignment when joining or reopening playback; manual updates only |
+| Beta | [v1.8.1.4](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.4) · [notes](docs/releases/v1.8.1.4.md) | Fixes reopening the same video and room status refreshes. Manual updates only. |
 
 ## Install
 
