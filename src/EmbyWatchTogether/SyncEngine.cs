@@ -402,7 +402,12 @@ namespace Emby.Plugins.WatchTogether
                 runtime.State == RoomState.Handoff);
             var snapshots = selection.Selected;
             if (snapshots.Values.Any(snapshot => snapshot?.PlaybackSuperseded == true))
+            {
+                // Pair decisions need both current playbacks. Manual commands
+                // still use a current observation of their own target.
+                ObservePending(runtime, room, snapshots, sameItem: false, now, out _, manualOnly: true);
                 return Result(room, runtime, eligible: false);
+            }
 
             // LastActivity is not a playback sequence. Reject only
             // provably older snapshots for the exact bound identity;
@@ -3234,7 +3239,8 @@ namespace Emby.Plugins.WatchTogether
             IReadOnlyDictionary<string, SessionSnapshot> snapshots,
             bool sameItem,
             DateTimeOffset now,
-            out bool stalePendingCommand)
+            out bool stalePendingCommand,
+            bool manualOnly = false)
         {
             bool failed = false;
             bool seekFailed = false;
@@ -3247,9 +3253,10 @@ namespace Emby.Plugins.WatchTogether
                 snapshots.TryGetValue(userId, out var snapshot);
 
                 bool manual = pending?.IsManual == true;
+                if (manualOnly && (!manual || snapshot?.PlaybackInvalidated != false)) continue;
                 bool waitingPause = runtime.State == RoomState.Waiting && !manual &&
                     pending?.Command == RemoteCommands.Pause;
-                bool currentIdentity = runtime.State == RoomState.Waiting && (manual || waitingPause)
+                bool currentIdentity = manualOnly || (runtime.State == RoomState.Waiting && (manual || waitingPause))
                     ? IsCurrentTarget(
                         userId,
                         pending?.SessionId,
@@ -3356,7 +3363,7 @@ namespace Emby.Plugins.WatchTogether
 
                 // A Waiting manual command uses its own limit. Its failure
                 // must not reset another current manual command in this room.
-                bool failureRequiresRealignment = !manual || runtime.State != RoomState.Waiting;
+                bool failureRequiresRealignment = !manualOnly && (!manual || runtime.State != RoomState.Waiting);
                 if (pending.Retries < SyncConstants.MaxPendingRetries && snapshot != null &&
                     (pending.Command != RemoteCommands.Seek || snapshot.HasPosition))
                 {

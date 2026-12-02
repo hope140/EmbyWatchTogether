@@ -19,6 +19,93 @@ namespace Emby.Plugins.WatchTogether.Tests
     public class StoppedPlaybackTests
     {
         [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public void SdkSelectedPlaybackCanReturnWithoutRevivingItsOldCommands(bool alternate, bool repeatStart)
+        {
+            using var f = new Fixture(useBridgeIssuer: true);
+            var original = f.B.GetPlaySessionInfo("p2");
+            f.Start(f.B, original);
+            f.Poll(f.Now);
+            var earlier = f.Provider.GetSessionSnapshots().Single(s => s.UserId == "u2");
+            var issuer = new SessionBridgeCommandIssuer(f.Bridge);
+
+            if (alternate)
+            {
+                var temporary = f.Play(f.B, "other", 301, paused: false);
+                f.Start(f.B, temporary);
+                Assert.Same(temporary.PlayState, f.B.PlayState);
+
+                // A delayed duplicate is still for the inactive playback.
+                f.Start(f.B, original);
+                Assert.Same(temporary.PlayState, f.B.PlayState);
+                var active = f.Provider.GetSessionSnapshots().Single(s => s.UserId == "u2");
+                Assert.True(issuer.TryIssue(f.Room.Id, "u1", "u2", active, RemoteCommands.Pause,
+                    null, f.Now, out var activeError), activeError);
+                Assert.False(issuer.TryIssue(f.Room.Id, "u1", "u2", earlier, RemoteCommands.Unpause,
+                    null, f.Now, out _));
+
+                f.ServerStop(f.B, temporary);
+                f.B.RemovePlaySession(temporary);
+            }
+
+            Assert.Same(original, f.Play(f.B, "p2", 302));
+            f.Progress(f.B, original);
+            if (repeatStart) f.Start(f.B, original);
+            Assert.Same(original.PlayState, f.B.PlayState);
+            var current = f.Provider.GetSessionSnapshots().ToDictionary(s => s.UserId);
+            Assert.Equal(!alternate, issuer.TryIssue(f.Room.Id, "u1", "u2", earlier,
+                RemoteCommands.Unpause, null, f.Now, out _));
+
+            var action = f.Rooms.Action(f.Room.Id, "resume", current, issuer, f.Now);
+            Assert.Null(action.Error);
+            Assert.Contains("u2", action.Users);
+            f.Poll(f.Now.AddMilliseconds(250));
+            f.Poll(f.Now.AddSeconds(4));
+            var runtime = f.Rooms.GetRuntime(f.Room.Id);
+            Assert.Equal(1, runtime.Pending["u2"].Retries);
+        }
+
+        [Fact]
+        public void SupersededPeerDoesNotBlockCurrentManualTarget()
+        {
+            using var f = new Fixture(useBridgeIssuer: true);
+            var original = f.B.GetPlaySessionInfo("p2");
+            f.Start(f.B, original);
+            f.Poll(f.Now);
+            var oldPeer = f.Provider.GetSessionSnapshots().Single(s => s.UserId == "u2");
+            var issuer = new SessionBridgeCommandIssuer(f.Bridge);
+            var calls = new ConcurrentQueue<(string, PlaystateCommand)>();
+            f.Manager.Setup(m => m.SendPlaystateCommand(It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<PlaystateRequest>(), It.IsAny<CancellationToken>()))
+                .Callback<string, string, PlaystateRequest, CancellationToken>((_, id, request, _) =>
+                    calls.Enqueue((id, request.Command))).Returns(Task.CompletedTask);
+
+            var current = f.Provider.GetSessionSnapshots().ToDictionary(s => s.UserId);
+            var action = f.Rooms.Action(f.Room.Id, "resume", current, issuer, f.Now);
+            Assert.Null(action.Error);
+
+            // Only the peer's observation is stale. No pair decision is safe,
+            // but the primary still supplies valid post-command observations.
+            f.Start(f.B, f.Play(f.B, "other"));
+            var provider = new Mock<ISessionSnapshotProvider>();
+            provider.Setup(p => p.GetSessionSnapshots()).Returns(() =>
+                new[] { f.Provider.GetSessionSnapshots().Single(s => s.UserId == "u1"), oldPeer });
+            using var engine = new SyncEngine(f.Rooms, provider.Object, issuer, () => "server",
+                notifyOnSyncActions: false);
+            engine.PollOnce(f.Now.AddSeconds(4));
+            Assert.Equal(new[] { ("a", PlaystateCommand.Unpause), ("b", PlaystateCommand.Unpause),
+                ("a", PlaystateCommand.Unpause) }, calls);
+
+            f.Play(f.A, "p1", paused: false);
+            engine.PollOnce(f.Now.AddSeconds(4.25));
+            var runtime = f.Rooms.GetRuntime(f.Room.Id);
+            Assert.False(runtime.Pending.ContainsKey("u1"));
+            Assert.Equal(0, runtime.Pending["u2"].Retries);
+        }
+
+        [Theory]
         [InlineData(true, true)]
         [InlineData(true, false)]
         [InlineData(false, true)]

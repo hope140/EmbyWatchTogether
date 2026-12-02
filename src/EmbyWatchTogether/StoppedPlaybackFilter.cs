@@ -8,36 +8,26 @@ using MediaBrowser.Model.Session;
 
 namespace Emby.Plugins.WatchTogether
 {
-    // Advanced under the owning SessionStops gate and read at transport entry.
-    internal sealed class PlaybackStartOrder
+    // Captured commands retain this token even if the playback later becomes current again.
+    internal sealed class PlaybackActivation
     {
-        private long _latest;
-        internal long Latest => Interlocked.Read(ref _latest);
-        internal void Observe(long sequence)
-        {
-            long order = Math.Abs(sequence);
-            if (order > Latest) Interlocked.Exchange(ref _latest, order);
-        }
+        private int _superseded;
+        internal bool IsSuperseded => Volatile.Read(ref _superseded) != 0;
+        internal void Supersede() => Interlocked.Exchange(ref _superseded, 1);
     }
 
     // Values are weakly owned by the actual server SessionInfo/PlayerStateInfo.
     // A Stop is evidence about one playback, never about every item on a device.
     internal sealed class PlaybackTermination
     {
-        private readonly PlaybackStartOrder _order;
+        private PlaybackActivation _activation;
         private int _stopped;
         // 0: no explicit Start; negative: reused stopped ID; positive: fresh Start.
         private long _startSequence;
-        internal PlaybackTermination(PlaybackStartOrder order) => _order = order;
         internal long StartSequence => Interlocked.Read(ref _startSequence);
-        internal bool IsSuperseded
-        {
-            get
-            {
-                long order = Math.Abs(StartSequence);
-                return order != 0 && order < _order.Latest;
-            }
-        }
+        internal bool IsSuperseded => Volatile.Read(ref _activation)?.IsSuperseded == true;
+        internal void BindActivation(PlaybackActivation activation) =>
+            Interlocked.CompareExchange(ref _activation, activation, null);
         internal bool HasStarted => StartSequence != 0;
         internal void Start(long sequence) => Interlocked.CompareExchange(ref _startSequence, sequence, 0);
         internal bool IsStopped => Volatile.Read(ref _stopped) != 0;
@@ -51,6 +41,7 @@ namespace Emby.Plugins.WatchTogether
         private sealed class PlaybackSamples
         {
             internal readonly HashSet<PlaybackTermination> Markers = new HashSet<PlaybackTermination>();
+            internal PlaybackActivation Activation = new PlaybackActivation();
             internal bool Stopped;
             internal long StartSequence;
             internal void Stop()
@@ -63,7 +54,7 @@ namespace Emby.Plugins.WatchTogether
         private sealed class SessionStops
         {
             internal readonly object Gate = new object();
-            internal readonly PlaybackStartOrder ActiveStarts = new PlaybackStartOrder();
+            internal PlaybackSamples ActivePlayback;
             internal readonly HashSet<string> Ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             internal readonly Dictionary<string, WeakReference<PlaySessionInfo>> Observed =
                 new Dictionary<string, WeakReference<PlaySessionInfo>>(StringComparer.OrdinalIgnoreCase);
@@ -103,7 +94,9 @@ namespace Emby.Plugins.WatchTogether
                     // every captured state belonging to this playback, not just
                     // the empty replacement exposed by the Stop event.
                     Observe(state, playback);
-                    state.Playbacks.GetValue(playback, _ => new PlaybackSamples()).Stop();
+                    var samples = state.Playbacks.GetValue(playback, _ => new PlaybackSamples());
+                    samples.Stop();
+                    if (ReferenceEquals(state.ActivePlayback, samples)) state.ActivePlayback = null;
                 }
                 // A distinguishable delayed Stop must not poison a newer explicit Start,
                 // even when that client reuses its PlaySessionId.
@@ -117,15 +110,41 @@ namespace Emby.Plugins.WatchTogether
 
         // Called only under Gate. Adopt an existing sample marker as well: a poll
         // can capture it before the first Start/Progress callback gives us its ID.
-        private static void Observe(SessionStops state, PlaySessionInfo playback)
+        private static void Observe(SessionStops state, PlaySessionInfo playback, SessionInfo session = null)
         {
             var sample = playback?.PlayState;
             if (sample == null) return;
             var samples = state.Playbacks.GetValue(playback, _ => new PlaybackSamples());
-            var marker = state.Samples.GetValue(sample, _ => new PlaybackTermination(state.ActiveStarts));
+            BindSample(state, samples, sample, ReferenceEquals(sample, session?.PlayState));
+        }
+
+        private static PlaybackTermination BindSample(
+            SessionStops state, PlaybackSamples samples, PlayerStateInfo sample, bool isCurrent)
+        {
+            if (isCurrent && !samples.Stopped && samples.StartSequence != 0)
+            {
+                if (!ReferenceEquals(state.ActivePlayback, samples))
+                {
+                    state.ActivePlayback?.Activation.Supersede();
+                    state.ActivePlayback = samples;
+                    if (samples.Activation.IsSuperseded) samples.Activation = new PlaybackActivation();
+                }
+
+                // An SDK-selected playback can return after another one ends.
+                // Only a newly captured marker can describe this activation.
+                if (state.Samples.TryGetValue(sample, out var current) && current.IsSuperseded)
+                    state.Samples.Remove(sample);
+            }
+
+            var marker = state.Samples.GetValue(sample, _ => new PlaybackTermination());
             samples.Markers.Add(marker);
-            if (samples.StartSequence != 0) marker.Start(samples.StartSequence);
+            if (samples.StartSequence != 0)
+            {
+                marker.Start(samples.StartSequence);
+                marker.BindActivation(samples.Activation);
+            }
             if (samples.Stopped) marker.Stop();
+            return marker;
         }
 
         internal void Started(PlaybackProgressEventArgs e)
@@ -155,9 +174,7 @@ namespace Emby.Plugins.WatchTogether
                     long sequence = Interlocked.Increment(ref _startSequence);
                     samples.StartSequence = reusedStoppedId ? -sequence : sequence;
                 }
-                Observe(state, playback);
-                if (ReferenceEquals(e.Session.PlayState, playback.PlayState))
-                    state.ActiveStarts.Observe(samples.StartSequence);
+                Observe(state, playback, e.Session);
                 state.Starts[id] = new WeakReference<PlaySessionInfo>(playback);
                 state.Observed[id] = new WeakReference<PlaySessionInfo>(playback);
             }
@@ -173,7 +190,7 @@ namespace Emby.Plugins.WatchTogether
             lock (state.Gate)
             {
                 if (!ReferenceEquals(e.Session.GetPlaySessionInfo(id), playback)) return;
-                Observe(state, playback);
+                Observe(state, playback, e.Session);
                 if (!state.Ids.Contains(id)) state.Observed[id] = new WeakReference<PlaySessionInfo>(playback);
             }
         }
@@ -184,7 +201,7 @@ namespace Emby.Plugins.WatchTogether
             var state = _sessions.GetValue(session, _ => new SessionStops());
             lock (state.Gate)
             {
-                var marker = state.Samples.GetValue(sample, _ => new PlaybackTermination(state.ActiveStarts));
+                var marker = state.Samples.GetValue(sample, _ => new PlaybackTermination());
                 foreach (var pair in state.Observed)
                 {
                     // Resolve the current owner; a queued event can still retain
@@ -193,11 +210,7 @@ namespace Emby.Plugins.WatchTogether
                     if (ReferenceEquals(playback?.PlayState, sample))
                     {
                         var samples = state.Playbacks.GetValue(playback, _ => new PlaybackSamples());
-                        samples.Markers.Add(marker);
-                        if (samples.StartSequence != 0) marker.Start(samples.StartSequence);
-                        if (samples.Stopped) marker.Stop();
-                        else if (ReferenceEquals(sample, session.PlayState))
-                            state.ActiveStarts.Observe(samples.StartSequence);
+                        marker = BindSample(state, samples, sample, ReferenceEquals(sample, session.PlayState));
                         break;
                     }
                 }
