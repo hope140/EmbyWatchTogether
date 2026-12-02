@@ -11,7 +11,7 @@ for(const [scenario,verb,warning] of [['admin-member','结束','双方将退出�
  expect(await page.evaluate(()=>window.__wtFixture.toasts)).toEqual([]);
 });
 for(const [result,copy,failure] of [
- [{PauseAttempted:1,PauseSucceeded:1,PauseFailed:0},'已暂离，对方已暂停，可重新加入。',false],
+ [{PauseAttempted:1,PauseSucceeded:1,PauseFailed:0},'已暂离，已向对方发送暂停请求。',false],
  [{PauseAttempted:0,PauseSucceeded:0,PauseFailed:0},'已暂离，自动同步已停止；对方暂停未确认。',false],
  [{PauseAttempted:1,PauseSucceeded:0,PauseFailed:1},'已暂离，对方暂停失败，请检查客户端。',true]
 ])test('暂离结果保持区分 '+copy,async({page})=>{
@@ -20,6 +20,13 @@ for(const [result,copy,failure] of [
  await page.locator('[data-act=leave]').click();await expect(page.getByRole('alertdialog')).toContainText('可重新加入，并尝试暂停对方。');await page.locator('[data-confirm=ok]').click();
  if(failure){await expect(page.locator('.wt-roomFeedback')).toHaveText(copy);expect(await page.evaluate(()=>window.__wtFixture.toasts)).toEqual([]);expect(await page.evaluate(()=>Object.keys(window.__wtFixture.view.view._wtRoomFeedbackTimers||{}))).toEqual([]);}
  else await expect.poll(()=>page.evaluate(()=>window.__wtFixture.toasts)).toEqual([copy]);
+});
+test('English Leave success reports a pause request', async ({ page }) => {
+  await page.goto('/?scenario=admin-member&locale=en-US');
+  await page.locator('[data-act=leave]').click();
+  await page.locator('[data-confirm=ok]').click();
+  await expect.poll(() => page.evaluate(() => window.__wtFixture.toasts))
+    .toEqual(['You left the room. A pause request was sent to the other participant.']);
 });
 test('管理员删除成功短提示',async({page})=>{
  await page.goto('/?scenario=admin-manage#!configurationpage?name=WatchTogetherAdminV43');await page.locator('[data-act=delete]').click();await page.locator('[data-confirm=ok]').click();await expect.poll(()=>page.evaluate(()=>window.__wtFixture.toasts)).toEqual(['房间已结束']);

@@ -6385,7 +6385,7 @@ namespace Emby.Plugins.WatchTogether.Tests
             Assert.All(_messageIssuer.Issued, message =>
             {
                 Assert.Equal("一起观看", message.header);
-                Assert.Equal("同步已完成，可以继续观看", message.text);
+                Assert.Equal("播放进度已对齐", message.text);
                 Assert.Equal(3000, message.timeoutMs);
             });
 

@@ -62,6 +62,9 @@ namespace Emby.Plugins.WatchTogether.Tests
             Assert.Contains("雙方開啟", Translate(notice, "c", _ => "zh-Hant"));
             Assert.Equal(notice, Translate(notice, "a", _ => throw new IOException()));
             Assert.Equal("custom text", Translate("custom text", "a", preferences));
+            Assert.Equal("Playback positions are aligned.", Translate("播放进度已对齐", "a", preferences));
+            Assert.Equal("An administrator requested that playback resume.",
+                Translate("管理员已请求继续播放", "a", preferences));
         }
 
         [Fact]
@@ -69,7 +72,7 @@ namespace Emby.Plugins.WatchTogether.Tests
         {
             var type = typeof(Plugin).Assembly.GetType("Emby.Plugins.WatchTogether.NotificationText");
             var english = (IReadOnlyDictionary<string, string>)type.GetField("English", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
-            foreach (var language in new[] { "ja", "ko", "ru", "fr", "de", "es", "pt" })
+            foreach (var language in new[] { "zh-Hant", "ja", "ko", "ru", "fr", "de", "es", "pt" })
             {
                 foreach (var source in english.Keys)
                 {

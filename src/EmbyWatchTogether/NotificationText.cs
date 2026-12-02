@@ -15,11 +15,11 @@ namespace Emby.Plugins.WatchTogether
             ["正在等待另一端载入，准备好后会自动继续"] = "Waiting for the other participant to load. Playback will resume when ready.",
             ["本次跟随未完成，请在房间中手动重新同步"] = "Following the media change did not complete. Please resync from the room.",
             ["已跟随切换，同步完成"] = "Media change followed. Synchronization complete.",
-            ["同步已完成，可以继续观看"] = "Synchronization complete. You can continue watching.",
+            ["播放进度已对齐"] = "Playback positions are aligned.",
             ["对方已加入房间，请打开同一视频"] = "The other participant joined the room. Please open the same video.",
             ["对方已退出房间，自动同步已停止"] = "The other participant left the room. Automatic synchronization has stopped.",
-            ["管理员已暂停房间播放"] = "An administrator paused room playback.",
-            ["管理员已继续房间播放"] = "An administrator resumed room playback.",
+            ["管理员已请求暂停播放"] = "An administrator requested that playback be paused.",
+            ["管理员已请求继续播放"] = "An administrator requested that playback resume.",
             ["管理员已发起重新同步，请稍候"] = "An administrator requested resynchronization. Please wait.",
             ["参与者已请求重新同步，请稍候"] = "A participant requested resynchronization. Please wait."
         };
@@ -33,11 +33,11 @@ namespace Emby.Plugins.WatchTogether
             ["正在等待另一端载入，准备好后会自动继续"] = "正在等待另一端載入，準備好後會自動繼續",
             ["本次跟随未完成，请在房间中手动重新同步"] = "本次跟隨未完成，請在房間中手動重新同步",
             ["已跟随切换，同步完成"] = "已跟隨切換，同步完成",
-            ["同步已完成，可以继续观看"] = "同步已完成，可以繼續觀看",
+            ["播放进度已对齐"] = "播放進度已對齊",
             ["对方已加入房间，请打开同一视频"] = "對方已加入房間，請開啟相同影片",
             ["对方已退出房间，自动同步已停止"] = "對方已退出房間，自動同步已停止",
-            ["管理员已暂停房间播放"] = "管理員已暫停房間播放",
-            ["管理员已继续房间播放"] = "管理員已繼續房間播放",
+            ["管理员已请求暂停播放"] = "管理員已請求暫停播放",
+            ["管理员已请求继续播放"] = "管理員已請求繼續播放",
             ["管理员已发起重新同步，请稍候"] = "管理員已發起重新同步，請稍候",
             ["参与者已请求重新同步，请稍候"] = "參與者已請求重新同步，請稍候"
         };
@@ -51,11 +51,11 @@ namespace Emby.Plugins.WatchTogether
             ["正在等待另一端载入，准备好后会自动继续"] = "相手側の読み込みを待っています。準備ができ次第、再生を再開します。",
             ["本次跟随未完成，请在房间中手动重新同步"] = "動画の切り替えに追従できませんでした。ルームから再同期してください。",
             ["已跟随切换，同步完成"] = "動画が切り替わり、同期が完了しました。",
-            ["同步已完成，可以继续观看"] = "同期が完了しました。視聴を続けられます。",
+            ["播放进度已对齐"] = "再生位置がそろいました。",
             ["对方已加入房间，请打开同一视频"] = "相手がルームに参加しました。同じ動画を開いてください。",
             ["对方已退出房间，自动同步已停止"] = "相手がルームを退出したため、自動同期を停止しました。",
-            ["管理员已暂停房间播放"] = "管理者がルームの再生を一時停止しました。",
-            ["管理员已继续房间播放"] = "管理者がルームの再生を再開しました。",
+            ["管理员已请求暂停播放"] = "管理者が再生の一時停止をリクエストしました。",
+            ["管理员已请求继续播放"] = "管理者が再生の再開をリクエストしました。",
             ["管理员已发起重新同步，请稍候"] = "管理者が再同期をリクエストしました。しばらくお待ちください。",
             ["参与者已请求重新同步，请稍候"] = "参加者が再同期をリクエストしました。しばらくお待ちください。"
         };
@@ -69,11 +69,11 @@ namespace Emby.Plugins.WatchTogether
             ["正在等待另一端载入，准备好后会自动继续"] = "상대방의 동영상이 로드되기를 기다리는 중입니다. 준비되면 재생을 계속합니다.",
             ["本次跟随未完成，请在房间中手动重新同步"] = "동영상 전환을 따라가지 못했습니다. 방에서 다시 동기화해 주세요.",
             ["已跟随切换，同步完成"] = "동영상 전환과 동기화를 완료했습니다.",
-            ["同步已完成，可以继续观看"] = "동기화가 완료되었습니다. 시청을 계속할 수 있습니다.",
+            ["播放进度已对齐"] = "재생 위치를 맞췄습니다.",
             ["对方已加入房间，请打开同一视频"] = "상대방이 방에 참가했습니다. 같은 동영상을 열어 주세요.",
             ["对方已退出房间，自动同步已停止"] = "상대방이 방에서 나가 자동 동기화가 중지되었습니다.",
-            ["管理员已暂停房间播放"] = "관리자가 방의 재생을 일시 정지했습니다.",
-            ["管理员已继续房间播放"] = "관리자가 방의 재생을 계속했습니다.",
+            ["管理员已请求暂停播放"] = "관리자가 재생 일시 정지를 요청했습니다.",
+            ["管理员已请求继续播放"] = "관리자가 재생 재개를 요청했습니다.",
             ["管理员已发起重新同步，请稍候"] = "관리자가 다시 동기화를 요청했습니다. 잠시 기다려 주세요.",
             ["参与者已请求重新同步，请稍候"] = "참가자가 다시 동기화를 요청했습니다. 잠시 기다려 주세요."
         };
@@ -87,11 +87,11 @@ namespace Emby.Plugins.WatchTogether
             ["正在等待另一端载入，准备好后会自动继续"] = "Ожидаем загрузки у другого участника. Воспроизведение продолжится, когда видео будет готово.",
             ["本次跟随未完成，请在房间中手动重新同步"] = "Не удалось завершить переход на другое видео. Запустите повторную синхронизацию в комнате.",
             ["已跟随切换，同步完成"] = "Переход на другое видео выполнен. Синхронизация завершена.",
-            ["同步已完成，可以继续观看"] = "Синхронизация завершена. Можно продолжить просмотр.",
+            ["播放进度已对齐"] = "Позиции воспроизведения синхронизированы.",
             ["对方已加入房间，请打开同一视频"] = "Другой участник вошёл в комнату. Откройте одно и то же видео.",
             ["对方已退出房间，自动同步已停止"] = "Другой участник вышел из комнаты. Автоматическая синхронизация остановлена.",
-            ["管理员已暂停房间播放"] = "Администратор приостановил воспроизведение в комнате.",
-            ["管理员已继续房间播放"] = "Администратор возобновил воспроизведение в комнате.",
+            ["管理员已请求暂停播放"] = "Администратор запросил паузу воспроизведения.",
+            ["管理员已请求继续播放"] = "Администратор запросил возобновление воспроизведения.",
             ["管理员已发起重新同步，请稍候"] = "Администратор запросил повторную синхронизацию. Подождите немного.",
             ["参与者已请求重新同步，请稍候"] = "Участник запросил повторную синхронизацию. Подождите немного."
         };
@@ -105,11 +105,11 @@ namespace Emby.Plugins.WatchTogether
             ["正在等待另一端载入，准备好后会自动继续"] = "En attente du chargement chez l’autre participant. La lecture reprendra dès que possible.",
             ["本次跟随未完成，请在房间中手动重新同步"] = "Le changement de vidéo n’a pas abouti. Relancez la synchronisation depuis le salon.",
             ["已跟随切换，同步完成"] = "Le changement de vidéo a été suivi. La synchronisation est terminée.",
-            ["同步已完成，可以继续观看"] = "La synchronisation est terminée. Vous pouvez reprendre le visionnage.",
+            ["播放进度已对齐"] = "Les positions de lecture sont synchronisées.",
             ["对方已加入房间，请打开同一视频"] = "L’autre participant a rejoint le salon. Ouvrez la même vidéo.",
             ["对方已退出房间，自动同步已停止"] = "L’autre participant a quitté le salon. La synchronisation automatique est arrêtée.",
-            ["管理员已暂停房间播放"] = "Un administrateur a mis la lecture du salon en pause.",
-            ["管理员已继续房间播放"] = "Un administrateur a repris la lecture du salon.",
+            ["管理员已请求暂停播放"] = "Un administrateur a demandé de mettre la lecture en pause.",
+            ["管理员已请求继续播放"] = "Un administrateur a demandé de reprendre la lecture.",
             ["管理员已发起重新同步，请稍候"] = "Un administrateur a demandé une resynchronisation. Patientez un instant.",
             ["参与者已请求重新同步，请稍候"] = "Un participant a demandé une resynchronisation. Patientez un instant."
         };
@@ -123,11 +123,11 @@ namespace Emby.Plugins.WatchTogether
             ["正在等待另一端载入，准备好后会自动继续"] = "Das Video der anderen Person wird noch geladen. Sobald es bereit ist, geht die Wiedergabe weiter.",
             ["本次跟随未完成，请在房间中手动重新同步"] = "Der Videowechsel konnte nicht abgeschlossen werden. Startet die Synchronisierung im Raum erneut.",
             ["已跟随切换，同步完成"] = "Der Videowechsel wurde übernommen. Die Synchronisierung ist abgeschlossen.",
-            ["同步已完成，可以继续观看"] = "Die Synchronisierung ist abgeschlossen. Ihr könnt weiterschauen.",
+            ["播放进度已对齐"] = "Die Wiedergabepositionen sind synchronisiert.",
             ["对方已加入房间，请打开同一视频"] = "Die andere Person ist dem Raum beigetreten. Öffnet dasselbe Video.",
             ["对方已退出房间，自动同步已停止"] = "Die andere Person hat den Raum verlassen. Die automatische Synchronisierung wurde beendet.",
-            ["管理员已暂停房间播放"] = "Die Administration hat die Wiedergabe im Raum pausiert.",
-            ["管理员已继续房间播放"] = "Die Administration hat die Wiedergabe im Raum fortgesetzt.",
+            ["管理员已请求暂停播放"] = "Ein Administrator hat angefordert, die Wiedergabe zu pausieren.",
+            ["管理员已请求继续播放"] = "Ein Administrator hat angefordert, die Wiedergabe fortzusetzen.",
             ["管理员已发起重新同步，请稍候"] = "Die Administration hat eine erneute Synchronisierung angefordert. Bitte kurz warten.",
             ["参与者已请求重新同步，请稍候"] = "Ein Teilnehmer hat eine erneute Synchronisierung angefordert. Bitte kurz warten."
         };
@@ -141,11 +141,11 @@ namespace Emby.Plugins.WatchTogether
             ["正在等待另一端载入，准备好后会自动继续"] = "Esperando a que cargue el vídeo del otro participante. La reproducción se reanudará cuando esté listo.",
             ["本次跟随未完成，请在房间中手动重新同步"] = "No se completó el cambio de vídeo. Resincroniza desde la sala.",
             ["已跟随切换，同步完成"] = "Se completó el cambio de vídeo y la sincronización.",
-            ["同步已完成，可以继续观看"] = "Sincronización completada. Ya pueden seguir viendo el vídeo.",
+            ["播放进度已对齐"] = "Las posiciones de reproducción están sincronizadas.",
             ["对方已加入房间，请打开同一视频"] = "El otro participante se unió a la sala. Abran el mismo vídeo.",
             ["对方已退出房间，自动同步已停止"] = "El otro participante salió de la sala. Se detuvo la sincronización automática.",
-            ["管理员已暂停房间播放"] = "Un administrador pausó la reproducción en la sala.",
-            ["管理员已继续房间播放"] = "Un administrador reanudó la reproducción en la sala.",
+            ["管理员已请求暂停播放"] = "Un administrador ha solicitado pausar la reproducción.",
+            ["管理员已请求继续播放"] = "Un administrador ha solicitado reanudar la reproducción.",
             ["管理员已发起重新同步，请稍候"] = "Un administrador solicitó resincronizar. Un momento.",
             ["参与者已请求重新同步，请稍候"] = "Un participante solicitó resincronizar. Un momento."
         };
@@ -159,11 +159,11 @@ namespace Emby.Plugins.WatchTogether
             ["正在等待另一端载入，准备好后会自动继续"] = "Aguardando o vídeo carregar para o outro participante. A reprodução será retomada quando estiver pronto.",
             ["本次跟随未完成，请在房间中手动重新同步"] = "A troca de vídeo não foi concluída. Ressincronize pela sala.",
             ["已跟随切换，同步完成"] = "A troca de vídeo e a sincronização foram concluídas.",
-            ["同步已完成，可以继续观看"] = "Sincronização concluída. Vocês já podem continuar assistindo.",
+            ["播放进度已对齐"] = "As posições de reprodução estão sincronizadas.",
             ["对方已加入房间，请打开同一视频"] = "O outro participante entrou na sala. Abram o mesmo vídeo.",
             ["对方已退出房间，自动同步已停止"] = "O outro participante saiu da sala. A sincronização automática parou.",
-            ["管理员已暂停房间播放"] = "Um administrador pausou a reprodução na sala.",
-            ["管理员已继续房间播放"] = "Um administrador retomou a reprodução na sala.",
+            ["管理员已请求暂停播放"] = "Um administrador solicitou que a reprodução fosse pausada.",
+            ["管理员已请求继续播放"] = "Um administrador solicitou a retomada da reprodução.",
             ["管理员已发起重新同步，请稍候"] = "Um administrador solicitou a ressincronização. Aguarde.",
             ["参与者已请求重新同步，请稍候"] = "Um participante solicitou a ressincronização. Aguarde."
         };

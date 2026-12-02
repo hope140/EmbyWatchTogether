@@ -650,14 +650,15 @@ namespace Emby.Plugins.WatchTogether.Tests
         }
 
         [Theory]
-        [InlineData("en", "An administrator paused room playback.")]
-        [InlineData("ja", "管理者がルームの再生を一時停止しました。")]
-        [InlineData("ko", "관리자가 방의 재생을 일시 정지했습니다.")]
-        [InlineData("ru", "Администратор приостановил воспроизведение в комнате.")]
-        [InlineData("fr", "Un administrateur a mis la lecture du salon en pause.")]
-        [InlineData("de", "Die Administration hat die Wiedergabe im Raum pausiert.")]
-        [InlineData("es", "Un administrador pausó la reproducción en la sala.")]
-        [InlineData("pt", "Um administrador pausou a reprodução na sala.")]
+        [InlineData("en", "An administrator requested that playback be paused.")]
+        [InlineData("zh-Hant", "管理員已請求暫停播放")]
+        [InlineData("ja", "管理者が再生の一時停止をリクエストしました。")]
+        [InlineData("ko", "관리자가 재생 일시 정지를 요청했습니다.")]
+        [InlineData("ru", "Администратор запросил паузу воспроизведения.")]
+        [InlineData("fr", "Un administrateur a demandé de mettre la lecture en pause.")]
+        [InlineData("de", "Ein Administrator hat angefordert, die Wiedergabe zu pausieren.")]
+        [InlineData("es", "Un administrador ha solicitado pausar la reproducción.")]
+        [InlineData("pt", "Um administrador solicitou que a reprodução fosse pausada.")]
         public void AdministratorControlUsesRecipientLanguagesButCustomMessageIsVerbatim(string language, string expectedNotice)
         {
             var u1 = Guid.NewGuid().ToString("N"); var u2 = Guid.NewGuid().ToString("N");
@@ -679,9 +680,9 @@ namespace Emby.Plugins.WatchTogether.Tests
                 var service = NewService(u1, true);
                 WithPlugin(plugin, () => service.Post(new ControlRoomRequest { Id = room.Id, Action = "pause" }));
                 sm.Verify(s => s.SendMessageCommand(It.IsAny<string>(), "s1", It.Is<MessageCommand>(m => m.Text == expectedNotice), It.IsAny<CancellationToken>()), Times.Once);
-                sm.Verify(s => s.SendMessageCommand(It.IsAny<string>(), "s2", It.Is<MessageCommand>(m => m.Text == "管理员已暂停房间播放"), It.IsAny<CancellationToken>()), Times.Once);
+                sm.Verify(s => s.SendMessageCommand(It.IsAny<string>(), "s2", It.Is<MessageCommand>(m => m.Text == "管理员已请求暂停播放"), It.IsAny<CancellationToken>()), Times.Once);
                 sm.Invocations.Clear();
-                const string custom = "管理员已暂停房间播放";
+                const string custom = "管理员已请求暂停播放";
                 WithPlugin(plugin, () => service.Post(new SendRoomMessageRequest { Id = room.Id, Text = custom }));
                 sm.Verify(s => s.SendMessageCommand(It.IsAny<string>(), It.IsAny<string>(), It.Is<MessageCommand>(m => m.Text == custom), It.IsAny<CancellationToken>()), Times.Exactly(2));
             }
@@ -689,8 +690,8 @@ namespace Emby.Plugins.WatchTogether.Tests
         }
 
         [Theory]
-        [InlineData("pause", "管理员已暂停房间播放")]
-        [InlineData("resume", "管理员已继续房间播放")]
+        [InlineData("pause", "管理员已请求暂停播放")]
+        [InlineData("resume", "管理员已请求继续播放")]
         public void Control_PauseAndResume_NotifyOnlyIssuedCurrentSessions(string action, string text)
         {
             var u1 = Guid.NewGuid().ToString("N");

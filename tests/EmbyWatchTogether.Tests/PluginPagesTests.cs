@@ -225,7 +225,7 @@ namespace Emby.Plugins.WatchTogether.Tests
             Assert.Contains("_wtRoomBusy", javascript);
             Assert.Contains("可重新加入，并尝试暂停对方。", javascript);
             Assert.Contains("已暂离，对方暂停失败，请检查客户端。", javascript);
-            Assert.Contains("已暂离，对方已暂停，可重新加入。", javascript);
+            Assert.Contains("已暂离，已向对方发送暂停请求。", javascript);
             Assert.Contains("已暂离，自动同步已停止；对方暂停未确认。", javascript);
             Assert.Contains("暂离房间", javascript);
             Assert.Contains("暂离可重新加入", javascript);

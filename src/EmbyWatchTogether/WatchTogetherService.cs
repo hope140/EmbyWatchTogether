@@ -855,7 +855,7 @@ namespace Emby.Plugins.WatchTogether
                 var room = access.Room;
                 if (!plugin.Rooms.IsCurrentRoom(room) || !IsSameServer(room.ServerId, plugin.ResolveServerId())) return;
                 string text = string.Equals(action, "pause", StringComparison.OrdinalIgnoreCase)
-                    ? "管理员已暂停房间播放" : "管理员已继续房间播放";
+                    ? "管理员已请求暂停播放" : "管理员已请求继续播放";
                 foreach (var userId in result.Users)
                 {
                     if (!room.IsJoined(userId)) continue;

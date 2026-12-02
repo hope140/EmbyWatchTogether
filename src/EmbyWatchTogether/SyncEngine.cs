@@ -4810,7 +4810,7 @@ namespace Emby.Plugins.WatchTogether
             NotifyParticipants(
                 room,
                 snapshots,
-                barrier.FromMediaHandoff ? "已跟随切换，同步完成" : "同步已完成，可以继续观看",
+                barrier.FromMediaHandoff ? "已跟随切换，同步完成" : "播放进度已对齐",
                 now,
                 includeAll: true,
                 operation: runtime.NotificationOperation,
