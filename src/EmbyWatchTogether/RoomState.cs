@@ -240,13 +240,15 @@ namespace Emby.Plugins.WatchTogether
         internal SessionSnapshot[] PlaybackSources { get; set; }
         internal bool IsManual { get; private set; }
 
-        internal bool CommandPlaybackEnded => PlaybackSources?.Any(s => s?.PlaybackTerminated == true) == true;
+        internal bool CommandPlaybackEnded => PlaybackSources?.Any(s => s?.PlaybackInvalidated == true) == true;
 
         internal bool IsSuperseded(IReadOnlyDictionary<string, SessionSnapshot> snapshots) =>
             CommandPlaybackEnded || (snapshots != null && PlaybackSources?.Any(source =>
                 !string.IsNullOrEmpty(source?.UserId) &&
                 snapshots.TryGetValue(source.UserId, out var current) && current != null &&
-                source.IsDifferentPlayback(current)) == true);
+                (!string.Equals(source.SessionId, current.SessionId, StringComparison.OrdinalIgnoreCase) ||
+                 !string.Equals(source.ItemId, current.ItemId, StringComparison.OrdinalIgnoreCase) ||
+                 source.IsDifferentPlayback(current))) == true);
     }
 
     /// <summary>

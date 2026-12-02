@@ -69,7 +69,6 @@ namespace Emby.Plugins.WatchTogether
         private readonly HashSet<string> _activeRoomPolls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private int _nextRoomIndex;
         private RoomObservation _latestRoomObservation;
-        private long _observationSequence;
         private int _snapshotFailureGeneration;
         private int _snapshotProtectionGeneration;
         private readonly object _lock = new object();
@@ -357,6 +356,11 @@ namespace Emby.Plugins.WatchTogether
                         runtime.Error = null;
                     }
 
+                    // The provider may have collected this batch before an
+                    // administrator acted, even though this room gets it later.
+                    if (observation.Sequence <= runtime.ManualCommandObservationFloor)
+                        return Result(room, runtime, eligible: false);
+
                     runtime.PollClockStartedAtUtc = observation.ClockStartedAt;
                     try
                     {
@@ -397,6 +401,9 @@ namespace Emby.Plugins.WatchTogether
                 runtime.State == RoomState.Watching ||
                 runtime.State == RoomState.Handoff);
             var snapshots = selection.Selected;
+            if (snapshots.Values.Any(snapshot => snapshot?.PlaybackSuperseded == true))
+                return Result(room, runtime, eligible: false);
+
             // LastActivity is not a playback sequence. Reject only
             // provably older snapshots for the exact bound identity;
             // equal/newer timestamps must retain real user controls.
@@ -661,6 +668,13 @@ namespace Emby.Plugins.WatchTogether
                 runtime.Error = null;
             }
 
+            if (!pendingFailed && runtime.State == RoomState.Waiting &&
+                runtime.Pending.Values.Any(pending => pending?.IsManual == true))
+            {
+                // Even an eligible pair must let current manual commands finish.
+                return Result(room, runtime, eligible);
+            }
+
             if (eligible &&
                 string.Equals(runtime.Error, WaitingPauseRetryLimitError, StringComparison.Ordinal))
             {
@@ -678,12 +692,6 @@ namespace Emby.Plugins.WatchTogether
             {
                 ScheduleBarrierRetry(runtime, room.Id, "playback command was not acknowledged", now);
                 _logger?.Warn($"Room {room.Id}: pending playback command not acknowledged; waiting for retry");
-                return Result(room, runtime, eligible);
-            }
-
-            if (runtime.State == RoomState.Waiting && runtime.Pending.Values.Any(pending => pending?.IsManual == true))
-            {
-                // Alignment and waiting pauses must wait for live manual commands.
                 return Result(room, runtime, eligible);
             }
 
@@ -1042,6 +1050,7 @@ namespace Emby.Plugins.WatchTogether
         {
             lock (_snapshotPollLock)
             {
+                long sequence = _roomManager.BeginObservation();
                 var options = GetOptionsSnapshot();
                 string serverId = _serverIdProvider();
                 IReadOnlyList<SessionSnapshot> candidates = null;
@@ -1059,7 +1068,7 @@ namespace Emby.Plugins.WatchTogether
                         if (!_stopRequested) HandleSnapshotProviderFailure(now, ex);
                     }
                 }
-                return new RoomObservation(++_observationSequence, now, clockStartedAt, options, serverId,
+                return new RoomObservation(sequence, now, clockStartedAt, options, serverId,
                     candidates, _snapshotFailureGeneration, _snapshotProtectionGeneration, _snapshotProviderProtectionActive);
             }
         }
@@ -1282,6 +1291,7 @@ namespace Emby.Plugins.WatchTogether
             }
 
             if (candidate.ParticipantTermination?.IsStopped == true ||
+                candidate.ParticipantTermination?.IsSuperseded == true ||
                 !snapshots.TryGetValue(candidate.ParticipantUserId, out var participant) ||
                 !CanRetainPrimaryTransitionParticipant(participant, candidate.ParticipantUserId,
                     candidate.ParticipantSessionId, candidate.SourceItemId, candidate.ParticipantRunTimeTicks))
@@ -2097,7 +2107,7 @@ namespace Emby.Plugins.WatchTogether
         {
             var hold = handoff.PrimaryHold;
             if (hold == null) return true;
-            if (hold.PrimaryPlayback?.PlaybackTerminated == true ||
+            if (hold.PrimaryPlayback?.IsDifferentPlayback(primary) == true ||
                 !string.Equals(hold.PrimaryMediaSourceId, primary.MediaSourceId, StringComparison.OrdinalIgnoreCase) ||
                 (hold.PrimaryRunTimeTicks > 0 && primary.RunTimeTicks > 0 &&
                  Math.Abs(hold.PrimaryRunTimeTicks - primary.RunTimeTicks) > SyncConstants.MaxRuntimeDifferenceTicks))
@@ -2198,7 +2208,8 @@ namespace Emby.Plugins.WatchTogether
             var issuedAt = GetCommandTime(runtime.PollClockStartedAtUtc, now);
             var timing = CreateCommandTiming(room, runtime, now);
             bool accepted = TryIssueCommand(room.Id, room.AdminUserId, primary.UserId, primary,
-                RemoteCommands.Pause, null, issuedAt, out _, timing: timing);
+                RemoteCommands.Pause, null, issuedAt, out _,
+                runtime.CommandSnapshots?.Values.ToArray(), timing);
             EnsureCommandObservationCurrent(room, runtime);
             hold.PauseIssuedAtUtc = accepted ? timing?.StartedAtUtc ?? issuedAt : issuedAt;
             runtime.RecordDiagnosticEvent("handoff_primary_pause_requested", room.PrimaryUserId, RemoteCommands.Pause,
@@ -2218,7 +2229,7 @@ namespace Emby.Plugins.WatchTogether
                     hold.Acknowledged && !hold.ResumeObserved && !hold.PrimaryPaused &&
                     selected.TryGetValue(handoff.PrimaryUserId, out var value) && value.IsPaused &&
                     HasEffectivePlaybackControl(value) && value.SupportsRemoteControl &&
-                    hold.PrimaryPlayback?.PlaybackTerminated != true &&
+                    hold.PrimaryPlayback?.IsDifferentPlayback(value) != true &&
                     Math.Abs(value.RunTimeTicks - hold.PrimaryRunTimeTicks) <= SyncConstants.MaxRuntimeDifferenceTicks &&
                     string.Equals(value.MediaSourceId, hold.PrimaryMediaSourceId, StringComparison.OrdinalIgnoreCase) &&
                     Math.Abs(value.PositionTicks - hold.PausedPositionTicks) <= SyncConstants.SeekToleranceTicks &&
@@ -2236,7 +2247,7 @@ namespace Emby.Plugins.WatchTogether
         private static bool IsContinuousHandoffProgress(SessionSnapshot previous, SessionSnapshot current,
             DateTimeOffset observedAt, DateTimeOffset now)
         {
-            if (previous == null || previous.PlaybackTerminated || current.Stopped || now < observedAt ||
+            if (previous == null || previous.IsDifferentPlayback(current) || current.Stopped || now < observedAt ||
                 (previous.LastActivityDateUtc != default && current.LastActivityDateUtc != default &&
                  current.LastActivityDateUtc < previous.LastActivityDateUtc)) return false;
 
@@ -2258,7 +2269,7 @@ namespace Emby.Plugins.WatchTogether
         {
             var hold = handoff.PrimaryHold;
             if (!eligible || primary.IsPaused || participant.IsPaused ||
-                hold.ParticipantPlayback?.PlaybackTerminated == true ||
+                hold.ParticipantPlayback?.IsDifferentPlayback(participant) == true ||
                 (hold.ParticipantPlayback != null &&
                  (!string.Equals(hold.ParticipantPlayback.MediaSourceId, participant.MediaSourceId, StringComparison.OrdinalIgnoreCase) ||
                   Math.Abs(hold.ParticipantPlayback.RunTimeTicks - participant.RunTimeTicks) > SyncConstants.MaxRuntimeDifferenceTicks)) ||
@@ -2572,7 +2583,7 @@ namespace Emby.Plugins.WatchTogether
                     continue;
                 }
 
-                Issue(runtime, room, pair.Key, snapshot, RemoteCommands.Pause, null, now);
+                Issue(runtime, room, pair.Key, snapshot, RemoteCommands.Pause, null, now, out _, targetOnly: true);
             }
         }
 
@@ -3527,7 +3538,7 @@ namespace Emby.Plugins.WatchTogether
         {
             ThrowIfStopping();
             error = null;
-            if (HasTerminatedCommandSource(runtime))
+            if (HasInvalidatedCommandSource(runtime))
             {
                 error = "playback_terminated";
                 return false;
@@ -3785,8 +3796,8 @@ namespace Emby.Plugins.WatchTogether
             }
         }
 
-        private static bool HasTerminatedCommandSource(RoomRuntime runtime) =>
-            runtime.CommandSnapshots?.Values.Any(snapshot => snapshot?.PlaybackTerminated == true) == true;
+        private static bool HasInvalidatedCommandSource(RoomRuntime runtime) =>
+            runtime.CommandSnapshots?.Values.Any(snapshot => snapshot?.PlaybackInvalidated == true) == true;
 
         private void EnsureCommandObservationCurrent(Room room, RoomRuntime runtime)
         {
@@ -3853,16 +3864,17 @@ namespace Emby.Plugins.WatchTogether
             DateTimeOffset now,
             out string failure,
             SessionSnapshot[] originalPlaybackSources = null,
-            bool isManual = false)
+            bool isManual = false,
+            bool targetOnly = false)
         {
             ThrowIfStopping();
             failure = null;
-            bool usesPair = !isManual && (command == RemoteCommands.Seek || command == RemoteCommands.Unpause);
-            var commandSources = originalPlaybackSources ??
-                (usesPair ? runtime.CommandSnapshots?.Values.ToArray() : null) ??
-                new[] { snapshot };
-            if ((usesPair && HasTerminatedCommandSource(runtime)) ||
-                commandSources.Any(s => s?.PlaybackTerminated == true))
+            var currentSources = isManual || targetOnly ? null : runtime.CommandSnapshots?.Values.ToArray();
+            var commandSources = originalPlaybackSources ?? currentSources ?? new[] { snapshot };
+            bool requireLiveSources = command != RemoteCommands.Pause;
+            if (!SessionSnapshot.CanDispatch(snapshot, commandSources, requireLiveSources) ||
+                (originalPlaybackSources != null &&
+                 !SessionSnapshot.CanDispatch(snapshot, currentSources, requireLiveSources)))
             {
                 failure = "playback_terminated";
                 return false;
@@ -4984,6 +4996,17 @@ namespace Emby.Plugins.WatchTogether
                 }
 
                 runtime.Pending.TryGetValue(user, out var pending);
+                var previousAt = runtime.PreviousAtUtc.Value;
+                var manualOrigin = pending?.IsManual == true ? pending.PlaybackSources?.FirstOrDefault() : null;
+                if (manualOrigin != null && old.ObservedAtUtc <= manualOrigin.ObservedAtUtc &&
+                    current.ObservedAtUtc >= manualOrigin.ObservedAtUtc)
+                {
+                    // The admin already saw this playback before issuing the command.
+                    // Compare only changes observed after that sample.
+                    old = manualOrigin;
+                    previousAt = now - (current.ObservedAtUtc - manualOrigin.ObservedAtUtc);
+                }
+
                 runtime.Suppressed.TryGetValue(user, out var suppressed);
                 bool suppressPause = false;
                 bool suppressSeek = false;
@@ -5049,7 +5072,7 @@ namespace Emby.Plugins.WatchTogether
                 // single, clearly out-of-band position jump is propagated.
                 runtime.LastSeekAtUtc.TryGetValue(user, out var lastSeekAtUtc);
                 long seekThresholdTicks = GetSeekDetectionThresholdTicks(runtime, user);
-                if (IsManualSeek(old, current, runtime.PreviousAtUtc.Value, now, lastSeekAtUtc, seekThresholdTicks))
+                if (IsManualSeek(old, current, previousAt, now, lastSeekAtUtc, seekThresholdTicks))
                 {
                     bool pendingSeek = pending != null &&
                         pending.Command == RemoteCommands.Seek;

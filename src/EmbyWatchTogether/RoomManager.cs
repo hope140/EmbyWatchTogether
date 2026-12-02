@@ -60,6 +60,7 @@ namespace Emby.Plugins.WatchTogether
         private const string ParticipantResyncServerUnavailableReason = "server_unavailable";
 
         private readonly object _lock = new object();
+        private long _observationSequence;
         private readonly RoomStore _store;
         private readonly Random _roomNameRandom = new Random(Guid.NewGuid().GetHashCode());
         private readonly Dictionary<string, Room> _rooms = new Dictionary<string, Room>(StringComparer.OrdinalIgnoreCase);
@@ -86,6 +87,8 @@ namespace Emby.Plugins.WatchTogether
                 }
             }
         }
+
+        internal long BeginObservation() => Interlocked.Increment(ref _observationSequence);
 
         public Room CreateRoom(
             string serverId,
@@ -725,6 +728,7 @@ namespace Emby.Plugins.WatchTogether
                             {
                                 runtime.Pending[user] = PendingCommand.ForPlayback(
                                     snapshot, user, command, positionTicks: null, issuedAt, isManual: true);
+                                runtime.ManualCommandObservationFloor = Interlocked.Read(ref _observationSequence);
                                 runtime.RecordDiagnosticEvent(
                                     "manual_action", user, command, "pending", null, null, issuedAt);
                             }

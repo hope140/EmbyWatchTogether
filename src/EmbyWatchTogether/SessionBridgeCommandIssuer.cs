@@ -28,16 +28,13 @@ namespace Emby.Plugins.WatchTogether
         private sealed class PlaybackTerminatedException : Exception { }
 
         private static Task DispatchPlayback(SessionSnapshot snapshot, SessionSnapshot[] commandSources,
-            PlaybackCommandTiming timing, CancellationToken token, Func<Task> send)
+            PlaybackCommandTiming timing, CancellationToken token, Func<Task> send, bool requireLiveSources = true)
         {
             timing?.MarkStarted();
             token.ThrowIfCancellationRequested();
-            // Execute runs on a worker after admission. A Stop (even followed by
-            // a new Start) must not authorize work queued with an old snapshot.
-            if (snapshot.PlaybackTerminated) throw new PlaybackTerminatedException();
-            if (commandSources != null)
-                foreach (var source in commandSources)
-                    if (source?.PlaybackTerminated == true) throw new PlaybackTerminatedException();
+            // Recheck at worker entry as a playback can change after admission.
+            if (!SessionSnapshot.CanDispatch(snapshot, commandSources, requireLiveSources))
+                throw new PlaybackTerminatedException();
             return send();
         }
 
@@ -159,7 +156,8 @@ namespace Emby.Plugins.WatchTogether
                 {
                     case RemoteCommands.Pause:
                         _dispatch.Execute("playback:" + snapshot.SessionId,
-                            token => DispatchPlayback(snapshot, null, timing, token, () => _bridge.SendPauseAsync(controllingUserId, snapshot.SessionId, token)),
+                            token => DispatchPlayback(snapshot, commandSources, timing, token,
+                                () => _bridge.SendPauseAsync(controllingUserId, snapshot.SessionId, token), requireLiveSources: false),
                             cancellationToken);
                         break;
                     case RemoteCommands.Unpause:

@@ -8,14 +8,36 @@ using MediaBrowser.Model.Session;
 
 namespace Emby.Plugins.WatchTogether
 {
+    // Advanced under the owning SessionStops gate and read at transport entry.
+    internal sealed class PlaybackStartOrder
+    {
+        private long _latest;
+        internal long Latest => Interlocked.Read(ref _latest);
+        internal void Observe(long sequence)
+        {
+            long order = Math.Abs(sequence);
+            if (order > Latest) Interlocked.Exchange(ref _latest, order);
+        }
+    }
+
     // Values are weakly owned by the actual server SessionInfo/PlayerStateInfo.
     // A Stop is evidence about one playback, never about every item on a device.
     internal sealed class PlaybackTermination
     {
+        private readonly PlaybackStartOrder _order;
         private int _stopped;
-        // 0: no explicit Start; -1: reused stopped ID; >0: fresh Start.
+        // 0: no explicit Start; negative: reused stopped ID; positive: fresh Start.
         private long _startSequence;
+        internal PlaybackTermination(PlaybackStartOrder order) => _order = order;
         internal long StartSequence => Interlocked.Read(ref _startSequence);
+        internal bool IsSuperseded
+        {
+            get
+            {
+                long order = Math.Abs(StartSequence);
+                return order != 0 && order < _order.Latest;
+            }
+        }
         internal bool HasStarted => StartSequence != 0;
         internal void Start(long sequence) => Interlocked.CompareExchange(ref _startSequence, sequence, 0);
         internal bool IsStopped => Volatile.Read(ref _stopped) != 0;
@@ -41,6 +63,7 @@ namespace Emby.Plugins.WatchTogether
         private sealed class SessionStops
         {
             internal readonly object Gate = new object();
+            internal readonly PlaybackStartOrder ActiveStarts = new PlaybackStartOrder();
             internal readonly HashSet<string> Ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             internal readonly Dictionary<string, WeakReference<PlaySessionInfo>> Observed =
                 new Dictionary<string, WeakReference<PlaySessionInfo>>(StringComparer.OrdinalIgnoreCase);
@@ -99,7 +122,7 @@ namespace Emby.Plugins.WatchTogether
             var sample = playback?.PlayState;
             if (sample == null) return;
             var samples = state.Playbacks.GetValue(playback, _ => new PlaybackSamples());
-            var marker = state.Samples.GetValue(sample, _ => new PlaybackTermination());
+            var marker = state.Samples.GetValue(sample, _ => new PlaybackTermination(state.ActiveStarts));
             samples.Markers.Add(marker);
             if (samples.StartSequence != 0) marker.Start(samples.StartSequence);
             if (samples.Stopped) marker.Stop();
@@ -128,8 +151,13 @@ namespace Emby.Plugins.WatchTogether
                 // Reuse still works normally, but does not prove a new round
                 // for an automatic large seek after Stop.
                 if (samples.StartSequence == 0)
-                    samples.StartSequence = reusedStoppedId ? -1 : Interlocked.Increment(ref _startSequence);
+                {
+                    long sequence = Interlocked.Increment(ref _startSequence);
+                    samples.StartSequence = reusedStoppedId ? -sequence : sequence;
+                }
                 Observe(state, playback);
+                if (ReferenceEquals(e.Session.PlayState, playback.PlayState))
+                    state.ActiveStarts.Observe(samples.StartSequence);
                 state.Starts[id] = new WeakReference<PlaySessionInfo>(playback);
                 state.Observed[id] = new WeakReference<PlaySessionInfo>(playback);
             }
@@ -156,7 +184,7 @@ namespace Emby.Plugins.WatchTogether
             var state = _sessions.GetValue(session, _ => new SessionStops());
             lock (state.Gate)
             {
-                var marker = state.Samples.GetValue(sample, _ => new PlaybackTermination());
+                var marker = state.Samples.GetValue(sample, _ => new PlaybackTermination(state.ActiveStarts));
                 foreach (var pair in state.Observed)
                 {
                     // Resolve the current owner; a queued event can still retain
@@ -168,6 +196,8 @@ namespace Emby.Plugins.WatchTogether
                         samples.Markers.Add(marker);
                         if (samples.StartSequence != 0) marker.Start(samples.StartSequence);
                         if (samples.Stopped) marker.Stop();
+                        else if (ReferenceEquals(sample, session.PlayState))
+                            state.ActiveStarts.Observe(samples.StartSequence);
                         break;
                     }
                 }

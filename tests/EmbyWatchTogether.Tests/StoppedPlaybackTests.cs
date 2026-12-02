@@ -18,6 +18,103 @@ namespace Emby.Plugins.WatchTogether.Tests
     [Collection(TransportTimingCollection.Name)]
     public class StoppedPlaybackTests
     {
+        [Theory]
+        [InlineData(true, true)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        [InlineData(false, false)]
+        public void PollCollectedBeforeControlDoesNotConsumeNewResume(bool reopen, bool oldPlaying)
+        {
+            using var f = new Fixture(useBridgeIssuer: true);
+            var issuer = new SessionBridgeCommandIssuer(f.Bridge);
+            var sends = new ConcurrentQueue<PlaystateCommand>();
+            f.Manager.Setup(m => m.SendPlaystateCommand(It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<PlaystateRequest>(), It.IsAny<CancellationToken>()))
+                .Callback<string, string, PlaystateRequest, CancellationToken>((_, _, request, _) => sends.Enqueue(request.Command))
+                .Returns(Task.CompletedTask);
+            var original = f.Play(f.B, "p2", paused: !oldPlaying);
+            f.Start(f.B, original);
+            var oldBatch = f.Provider.GetSessionSnapshots();
+            var runtime = f.Rooms.GetRuntime(f.Room.Id);
+            foreach (var snapshot in oldBatch) runtime.Previous[snapshot.UserId] = snapshot;
+
+            PendingCommand issued = null;
+            var provider = new Mock<ISessionSnapshotProvider>();
+            provider.Setup(p => p.GetSessionSnapshots()).Returns(() =>
+            {
+                if (issued != null) return f.Provider.GetSessionSnapshots();
+                if (reopen)
+                {
+                    f.B.RemovePlaySession(original);
+                    f.Start(f.B, f.Play(f.B, "fresh"));
+                }
+                else
+                {
+                    f.Play(f.B, "p2");
+                }
+
+                var current = f.Provider.GetSessionSnapshots().ToDictionary(s => s.UserId);
+                var result = f.Rooms.Action(f.Room.Id, "resume", current, issuer, f.Now.AddMilliseconds(10));
+                Assert.Null(result.Error);
+                issued = runtime.Pending["u2"];
+                return oldBatch;
+            });
+            using var engine = new SyncEngine(f.Rooms, provider.Object, issuer, () => "server",
+                notifyOnSyncActions: false);
+            engine.PollOnce(f.Now);
+            Assert.NotNull(issued);
+            Assert.Same(issued, runtime.Pending["u2"]);
+            Assert.Empty(runtime.AckLatencySeconds);
+            Assert.Equal(new[] { PlaystateCommand.Unpause, PlaystateCommand.Unpause }, sends);
+
+            engine.PollOnce(f.Now.AddMilliseconds(100));
+            engine.PollOnce(f.Now.AddSeconds(4));
+            Assert.Equal(1, runtime.Pending["u2"].Retries);
+            Assert.Equal(4, sends.Count);
+            Assert.All(sends, command => Assert.Equal(PlaystateCommand.Unpause, command));
+        }
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public void BarrierRestoreRechecksBothPlaybacksAtTransport(bool reopen, bool replacePrimary)
+        {
+            using var f = new Fixture(useBridgeIssuer: true);
+            f.Start(f.A, f.A.GetPlaySessionInfo("p1"));
+            f.Start(f.B, f.B.GetPlaySessionInfo("p2"));
+            f.Play(f.A, "p1", 600, paused: false);
+            f.Play(f.B, "p2", 300, paused: false);
+            f.Polls(0, 2);
+            f.Play(f.A, "p1", 600);
+            f.Play(f.B, "p2", 300);
+            f.Polls(2, 2);
+            var receivers = new ConcurrentQueue<string>();
+            f.Manager.Setup(m => m.SendPlaystateCommand(It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<PlaystateRequest>(), It.IsAny<CancellationToken>()))
+                .Callback<string, string, PlaystateRequest, CancellationToken>((_, target, request, _) =>
+                {
+                    if (request.Command != PlaystateCommand.Unpause) return;
+                    receivers.Enqueue(target);
+                    if (receivers.Count != 1) return;
+                    var device = replacePrimary ? f.A : f.B;
+                    var original = device.GetPlaySessionInfo(replacePrimary ? "p1" : "p2");
+                    if (reopen)
+                    {
+                        device.RemovePlaySession(original);
+                        f.Start(device, f.Play(device, "fresh", 600));
+                    }
+                    else
+                    {
+                        f.Start(device, original);
+                    }
+                }).Returns(Task.CompletedTask);
+
+            f.Play(f.B, "p2", 600);
+            f.Polls(4, 2);
+            Assert.Equal(reopen ? new[] { "a" } : new[] { "a", "b" }, receivers);
+        }
+
         [Fact]
         public void MissingAnchorPosition_WaitsForValidPositionBeforeSeeking()
         {
@@ -176,6 +273,32 @@ namespace Emby.Plugins.WatchTogether.Tests
             Assert.Equal(RoomState.Watching, runtime.State);
             Assert.DoesNotContain(f.Issuer.Calls, c => c.user == "u1");
             Assert.DoesNotContain(f.Issuer.Calls, c => c.command == RemoteCommands.Unpause);
+        }
+
+        [Theory]
+        [InlineData(5, true)]
+        [InlineData(-5, true)]
+        [InlineData(5.01, false)]
+        [InlineData(-5.01, false)]
+        public void StopRecoveryWithoutTwoStartsRetainsFiveSecondBoundary(double gap, bool aligns)
+        {
+            using var f = new Fixture();
+            var originalA = f.A.GetPlaySessionInfo("p1");
+            var originalB = f.B.GetPlaySessionInfo("p2");
+            f.Start(f.A, originalA);
+            f.Start(f.B, originalB);
+            f.ServerStop(f.A, originalA);
+            f.ServerStop(f.B, originalB);
+            f.Poll(f.Now);
+            f.Poll(f.Now.AddSeconds(3));
+
+            f.Issuer.Calls.Clear();
+            f.Progress(f.A, f.Play(f.A, "a-next", 300));
+            f.Progress(f.B, f.Play(f.B, "b-next", 300 + gap));
+            f.Poll(f.Now.AddSeconds(4));
+
+            Assert.Equal(aligns, f.Issuer.Calls.Any(c => c.user == "u2" && c.command == RemoteCommands.Seek));
+            Assert.DoesNotContain(f.Issuer.Calls, c => c.user == "u1" && c.command == RemoteCommands.Seek);
         }
 
         [Fact]

@@ -1820,6 +1820,8 @@ namespace Emby.Plugins.WatchTogether.Tests
         [InlineData("pause", "old-waiting-start-first")]
         [InlineData("resume", "old-waiting-start-first", true)]
         [InlineData("pause", "old-waiting-start-first", true)]
+        [InlineData("resume", "old-waiting-recycled-id")]
+        [InlineData("pause", "old-waiting-recycled-id", true)]
         public void Control_ConfirmsAndRetriesOnlyTheOriginalPlayback(
             string action, string scenario, bool replacementMatchesCommand = false)
         {
@@ -1869,6 +1871,9 @@ namespace Emby.Plugins.WatchTogether.Tests
             }
 
             a.PlayState.IsPaused = b.PlayState.IsPaused = action == "resume";
+            if (scenario == "old-waiting-recycled-id")
+                ReopenSameItem(sessions, b, reuseId: true);
+
             if (action == "pause" && scenario == "same-playback")
             {
                 // Observe the normal player resume before the administrator requests Pause.
@@ -1887,7 +1892,8 @@ namespace Emby.Plugins.WatchTogether.Tests
             VerifyCount(Times.Once());
             if (!staysCurrent)
             {
-                reportStop = ReopenSameItem(sessions, b, stopBeforeStart: scenario != "old-waiting-start-first");
+                reportStop = ReopenSameItem(sessions, b, stopBeforeStart: scenario.EndsWith("stop-first", StringComparison.Ordinal) ||
+                    scenario == "old-watching");
                 if (replacementMatchesCommand) b.PlayState.IsPaused = action == "pause";
                 if (waiting) a.PlayState.IsPaused = true;
             }
@@ -1975,7 +1981,7 @@ namespace Emby.Plugins.WatchTogether.Tests
         }
 
         private static Action ReopenSameItem(
-            Mock<ISessionManager> sessions, SessionInfo session, bool stopBeforeStart = true)
+            Mock<ISessionManager> sessions, SessionInfo session, bool stopBeforeStart = true, bool reuseId = false)
         {
             var old = session.GetPlaySessionInfo("play-" + session.Id);
             var item = old.NowPlayingItem;
@@ -1995,7 +2001,7 @@ namespace Emby.Plugins.WatchTogether.Tests
             session.RemovePlaySession(old);
             var fresh = session.GetOrAddPlaySessionInfo(new PlaybackProgressInfo
             {
-                PlaySessionId = "new-playback", Item = item, PositionTicks = state.PositionTicks,
+                PlaySessionId = reuseId ? old.Id : "new-playback", Item = item, PositionTicks = state.PositionTicks,
                 PlaybackRate = 1, IsPaused = state.IsPaused,
             });
             StartPlayback(sessions, session, fresh);

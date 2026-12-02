@@ -21,6 +21,75 @@ namespace Emby.Plugins.WatchTogether.Tests
         private readonly RoomManager _rooms = new RoomManager();
         private readonly FakeSnapshotProvider _provider = new FakeSnapshotProvider();
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void EligibleWaitingPairLetsManualCommandsFinish(bool exhausted)
+        {
+            var room = CreateRoom();
+            var runtime = _rooms.GetRuntime(room.Id);
+            using var engine = CreateEngine();
+            _issuer.FailuresRemaining = 100;
+            int attempts = exhausted ? SyncConstants.MaxWaitingPauseAttempts : 1;
+            for (var i = 0; i < attempts; i++)
+            {
+                SetCandidates(Snapshot("s1", "u1", false, 0, playbackRate: 1.5, lastActivityDateUtc: _clock.Now),
+                    Snapshot("s2", "u2", false, 0, playbackRate: 1.5, lastActivityDateUtc: _clock.Now));
+                engine.PollOnce(_clock.Now);
+                _clock.Advance(SyncConstants.WaitingPauseRetryDelaySeconds + 1);
+            }
+            Assert.Equal(RoomState.Waiting, runtime.State);
+            Assert.All(runtime.WaitingPauseRetries.Values, r => Assert.Equal(exhausted, r.Exhausted));
+            Assert.Equal(exhausted, runtime.Error == "waiting pause retry limit reached");
+            Assert.Empty(runtime.Pending);
+            var budgets = runtime.WaitingPauseRetries.Values.ToArray();
+            _issuer.FailuresRemaining = 0;
+            _issuer.Issued.Clear();
+            SetCandidates(Snapshot("s1", "u1", true, 0, playbackRate: 1.5, lastActivityDateUtc: _clock.Now),
+                Snapshot("s2", "u2", true, 0, playbackRate: 1.5, lastActivityDateUtc: _clock.Now));
+            var action = _rooms.Action(room.Id, "resume", _provider.Snapshots.ToDictionary(s => s.UserId),
+                _issuer, _clock.Now);
+            Assert.Null(action.Error);
+            Assert.Equal(2, runtime.Pending.Count);
+            _clock.Advance(0.25);
+            SetCandidates(Snapshot("s1", "u1", true, 0, lastActivityDateUtc: _clock.Now),
+                Snapshot("s2", "u2", true, 0, lastActivityDateUtc: _clock.Now));
+            engine.PollOnce(_clock.Now);
+            Assert.Equal(budgets, runtime.WaitingPauseRetries.Values.ToArray());
+            int pendingBeforeTimeout = runtime.Pending.Count;
+            var stateBeforeTimeout = runtime.State;
+            _clock.Advance(SyncConstants.PendingTimeoutSeconds + 0.25);
+            engine.PollOnce(_clock.Now);
+            int unpauses = _issuer.Issued.Count(i => i.command == RemoteCommands.Unpause);
+            Assert.True(pendingBeforeTimeout == 2 && unpauses == 4,
+                $"exhausted={exhausted}, first eligible poll state={stateBeforeTimeout}, pending={pendingBeforeTimeout}; total Unpause after timeout={unpauses}; expected both Pending and one retry per target");
+        }
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void AutomaticResumeRetryRequiresOriginalSourceDevice(bool replaceSourceSession)
+        {
+            var room = CreateRoom();
+            var runtime = _rooms.GetRuntime(room.Id);
+            using var engine = CreateEngine();
+            SetFreshCandidates("i1", true, 0, 0);
+            engine.PollOnce(_clock.Now);
+            Assert.Equal(RoomState.Watching, runtime.State);
+            _issuer.Issued.Clear();
+            _clock.Advance(1);
+            SetCandidates(Snapshot("s1", "u1", false, 0, lastActivityDateUtc: _clock.Now),
+                Snapshot("s2", "u2", true, 0, lastActivityDateUtc: _clock.Now));
+            engine.PollOnce(_clock.Now);
+            Assert.Equal(RemoteCommands.Unpause, runtime.Pending["u2"].Command);
+            Assert.Single(_issuer.Issued);
+            _clock.Advance(SyncConstants.PendingTimeoutSeconds + 0.1);
+            SetCandidates(Snapshot(replaceSourceSession ? "s1b" : "s1", "u1", false, 0, lastActivityDateUtc: _clock.Now),
+                Snapshot("s2", "u2", true, 0, lastActivityDateUtc: _clock.Now));
+            engine.PollOnce(_clock.Now);
+            var unpauses = _issuer.Issued.Count(i => i.command == RemoteCommands.Unpause && i.userId == "u2");
+            Assert.True(unpauses == (replaceSourceSession ? 1 : 2),
+                $"replaced={replaceSourceSession}, follower Unpause count={unpauses}, state={runtime.State}");
+        }
         [Fact]
         public void RequestImmediatePoll_WakesBackgroundLoop_AndDisposeIsIdempotent()
         {
