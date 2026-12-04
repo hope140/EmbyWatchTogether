@@ -13,7 +13,7 @@ Watch together with another person on the same Emby Server. Create a room, open 
 | Channel | Current version | For whom |
 | --- | --- | --- |
 | Stable | [v1.8.1.0](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.0) · [notes](docs/releases/v1.8.1.0.md) | First installs and everyday use |
-| Beta | [v1.8.0.5](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.5) · [notes](docs/releases/v1.8.0.5.md) | Previous beta; use stable for everyday viewing |
+| Beta | [v1.8.1.4](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.4) · [notes](https://github.com/hope140/EmbyWatchTogether/blob/v1.8.1.4/docs/releases/v1.8.1.4.md) | Try the latest changes; manual installation |
 
 Choose the stable release for a first install. The interface supports Simplified and Traditional Chinese, English, Japanese, Korean, Russian, French, German, Spanish, and Brazilian Portuguese. See all [release notes](docs/releases/README.md) and the [client compatibility record](docs/client-compatibility.md).
 
