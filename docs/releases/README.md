@@ -8,7 +8,7 @@
 
 ## 当前测试版
 
-- [v1.8.1.4 测试版说明](https://github.com/hope140/EmbyWatchTogether/blob/v1.8.1.4/docs/releases/v1.8.1.4.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.4)。修复重开同一视频和房间刷新问题，调整同步提示。需手动安装。
+- [v1.8.1.4 测试版说明](v1.8.1.4.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.4)。修复重开同一视频和房间刷新问题，调整同步提示。需手动安装。
 
 
 ## 历史正式版
