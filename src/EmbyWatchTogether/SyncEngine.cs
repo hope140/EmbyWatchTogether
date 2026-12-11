@@ -1919,11 +1919,7 @@ namespace Emby.Plugins.WatchTogether
                 var oldPrimarySessionId = handoff.PrimarySessionId;
                 handoff.PrimarySessionId = currentPrimary.SessionId;
                 handoff.Generation++;
-                handoff.PlayItemPending = false;
-                handoff.PlayItemIssuedAtUtc = null;
-                handoff.RetryCount = 0;
-                handoff.NextRetryAtUtc = null;
-                handoff.LastError = null;
+                ResetHandoffPlayItemRetry(handoff);
                 HandoffTrace.SessionRebind(
                     _logger, room, room.Id, handoff, "primary", handoff.PrimaryUserId,
                     oldPrimarySessionId, handoff.PrimarySessionId, now);
@@ -1984,11 +1980,7 @@ namespace Emby.Plugins.WatchTogether
                 var oldParticipantSessionId = handoff.ParticipantSessionId;
                 handoff.ParticipantSessionId = participantSnapshot.SessionId;
                 handoff.Generation++;
-                handoff.PlayItemPending = false;
-                handoff.PlayItemIssuedAtUtc = null;
-                handoff.RetryCount = 0;
-                handoff.NextRetryAtUtc = null;
-                handoff.LastError = null;
+                ResetHandoffPlayItemRetry(handoff);
                 HandoffTrace.SessionRebind(
                     _logger, room, room.Id, handoff, "participant", handoff.ParticipantUserId,
                     oldParticipantSessionId, handoff.ParticipantSessionId, now);
@@ -2105,6 +2097,15 @@ namespace Emby.Plugins.WatchTogether
 
             FailMediaHandoff(runtime, room, MediaHandoffPlayItemFailedError, now);
             return true;
+        }
+
+        private static void ResetHandoffPlayItemRetry(MediaHandoffState handoff)
+        {
+            handoff.PlayItemPending = false;
+            handoff.PlayItemIssuedAtUtc = null;
+            handoff.RetryCount = 0;
+            handoff.NextRetryAtUtc = null;
+            handoff.LastError = null;
         }
 
         private bool MaintainHandoffPrimaryHold(
@@ -4706,38 +4707,11 @@ namespace Emby.Plugins.WatchTogether
                     continue;
                 }
 
-                RecordWaitingPauseFailure(runtime, pair.Key, pair.Value, attemptAt);
+                RecordWaitingPauseAttempt(runtime, pair.Key, pair.Value, attemptAt);
             }
         }
 
         private static void RecordWaitingPauseAttempt(
-            RoomRuntime runtime,
-            string userId,
-            SessionSnapshot snapshot,
-            DateTimeOffset now)
-        {
-            if (!runtime.WaitingPauseRetries.TryGetValue(userId, out var retry) ||
-                !IsCurrentWaitingPauseRetry(retry, snapshot))
-            {
-                retry = new WaitingPauseRetryState
-                {
-                    SessionId = snapshot.SessionId,
-                    ItemId = snapshot.ItemId,
-                    CapabilityKey = GetPauseCapabilityKey(snapshot),
-                };
-                runtime.WaitingPauseRetries[userId] = retry;
-            }
-
-            retry.Attempts++;
-            retry.Exhausted = retry.Attempts >= SyncConstants.MaxWaitingPauseAttempts;
-            retry.NextAttemptAtUtc = now.AddSeconds(SyncConstants.WaitingPauseRetryDelaySeconds);
-            if (retry.Exhausted)
-            {
-                runtime.Error = WaitingPauseRetryLimitError;
-            }
-        }
-
-        private static void RecordWaitingPauseFailure(
             RoomRuntime runtime,
             string userId,
             SessionSnapshot snapshot,
