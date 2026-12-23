@@ -128,8 +128,9 @@
 ## 14. Watching 同分会话只沿用唯一有效历史身份
 
 - 结论：运行时在同一用户的最佳 `SelectionKey` 同分时，仅当候选集合中恰有一个候选同时匹配上一轮已绑定的 `SessionId+ItemId` 才沿用；历史身份过期、落后、消失或 Item 不同均不得复活，仍按同分歧义安全等待。
-- 规则：公开无偏好的 `SessionSelector.Select` 语义不变；沿用候选标记为 `selected`，其余同分候选标记为 `previous-selection-filtered` 并沿用多会话诊断签名去重。
-- 验证：`SessionSelectorTests.SelectWithPreviousDiagnostics_EqualTieReusesUniquePreviousIdentity`、`SelectWithPreviousDiagnostics_DoesNotReuseExpiredOrDifferentItemIdentity` 与 `SyncEngineTests.WatchingTie_ReusesPreviousSessionIdentityWithoutRestartingOrIssuingCommands` 通过；未覆盖真实客户端重连行为。
+- 2026-12-23 补充（同账号多设备同影片防抖）：同一账号同时存在旧 Windows 客户端与活跃 ETLP 播放同一影片时，若两台设备在 15 秒窗口内交替刷新 `LastActivityDateUtc`，仅靠同分沿用仍会因活动时间领先而反复切设备并重跑 Barrier。完成 60 秒过期、15 秒相对落后与共同 Item 过滤后，单用户若存在唯一匹配已绑定 `SessionId+ItemId` 且保持原始远控资格（不低于当前最高 `active`/`rawCapabilityRank`）的会话，应继续维持该绑定，其余同用户候选标记为 `previous-selection-filtered`；原会话退出、停止、换片、失去远控、落后超 15 秒或手动重新同步后自动解除绑定。多共同 Item 的全局评分与公开无偏好 `SessionSelector.Select` 语义不变。
+- 规则：公开无偏好的 `SessionSelector.Select` 语义不变；沿用候选标记为 `selected`，其余同分或被绑定过滤的候选标记为 `previous-selection-filtered` 并沿用多会话诊断签名去重。
+- 验证：`SessionSelectorTests.SelectWithPreviousDiagnostics_EqualTieReusesUniquePreviousIdentity`、`SelectWithPreviousDiagnostics_DoesNotReuseExpiredOrDifferentItemIdentity`、`SelectWithPreviousDiagnostics_BoundActiveSessionWinsOverNewerActivityOnSameItem`、`SelectWithPreviousDiagnostics_BoundActiveSessionSwitchesWhenLaggingStoppedOrLosingRawControl`，以及 `SyncEngineTests.WatchingTie_ReusesPreviousSessionIdentityWithoutRestartingOrIssuingCommands`、`WatchingDualSessions_PausedWindowsClientAt40sAndActiveEtlpAt5mDoNotFlipOrRewindPeer`、`BarrierDualSessions_NewerActivityOnOtherDeviceDoesNotInterruptBarrier`、`WatchingDualSessions_ExplicitResyncOrLaggingAllowsSwitchingToNewerDevice` 通过；未覆盖真实双客户端实机复现。
 
 ## 15. 房间副作用部分失败必须如实反馈
 

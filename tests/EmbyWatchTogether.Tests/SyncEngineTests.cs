@@ -2574,6 +2574,162 @@ namespace Emby.Plugins.WatchTogether.Tests
         }
 
         [Fact]
+        public void WatchingDualSessions_PausedWindowsClientAt40sAndActiveEtlpAt5mDoNotFlipOrRewindPeer()
+        {
+            var room = CreateRoom();
+            var warnings = new List<string>();
+            var engine = CreateEngine(logManager: CreateLogManager(warnings).Object);
+
+            long fiveMinutesTenSeconds = 310 * SessionSnapshot.TicksPerSecond;
+            long staleWindowsPosition = 40 * SessionSnapshot.TicksPerSecond;
+
+            // Establish Watching with ETLP at 05:10 and peer u2 aligned.
+            SetCandidates(
+                Snapshot("s1-etlp", "u1", paused: false, position: fiveMinutesTenSeconds,
+                    lastActivityDateUtc: _clock.Now),
+                Snapshot("s2", "u2", paused: false, position: fiveMinutesTenSeconds,
+                    lastActivityDateUtc: _clock.Now));
+            engine.PollOnce(_clock.Now);
+            _clock.Advance(1);
+            SetCandidates(
+                Snapshot("s1-etlp", "u1", paused: true, position: fiveMinutesTenSeconds,
+                    lastActivityDateUtc: _clock.Now),
+                Snapshot("s2", "u2", paused: true, position: fiveMinutesTenSeconds,
+                    lastActivityDateUtc: _clock.Now));
+            engine.PollOnce(_clock.Now);
+            _clock.Advance(1);
+            SetCandidates(
+                Snapshot("s1-etlp", "u1", paused: false, position: fiveMinutesTenSeconds,
+                    lastActivityDateUtc: _clock.Now),
+                Snapshot("s2", "u2", paused: false, position: fiveMinutesTenSeconds,
+                    lastActivityDateUtc: _clock.Now));
+            Assert.Equal(RoomState.Watching, engine.PollOnce(_clock.Now).Single().State);
+            _issuer.Issued.Clear();
+
+            // Old Windows client remains paused at 40s while ETLP plays past 05:10.
+            // Their LastActivityDateUtc alternate which one is fresher within the 15s window.
+            for (int step = 1; step <= 4; step++)
+            {
+                _clock.Advance(1);
+                var now = _clock.Now;
+                long activePosition = (310 + step) * SessionSnapshot.TicksPerSecond;
+                bool windowsFresher = step % 2 == 1;
+                SetCandidates(
+                    Snapshot("s1-win", "u1", paused: true, position: staleWindowsPosition,
+                        lastActivityDateUtc: windowsFresher ? now : now.AddSeconds(-2)),
+                    Snapshot("s1-etlp", "u1", paused: false, position: activePosition,
+                        lastActivityDateUtc: windowsFresher ? now.AddSeconds(-2) : now),
+                    Snapshot("s2", "u2", paused: false, position: activePosition,
+                        lastActivityDateUtc: now));
+
+                var result = engine.PollOnce(now).Single();
+                Assert.Equal(RoomState.Watching, result.State);
+                Assert.Empty(_issuer.Issued);
+                Assert.Equal("s1-etlp", _rooms.GetRuntime(room.Id).Previous["u1"].SessionId);
+            }
+
+            Assert.Contains(warnings, warning => warning.Contains("disposition=previous-selection-filtered"));
+
+            // Once ETLP actually exits, the room switches cleanly to the remaining device.
+            _clock.Advance(1);
+            SetCandidates(
+                Snapshot("s1-win", "u1", paused: true, position: staleWindowsPosition,
+                    lastActivityDateUtc: _clock.Now),
+                Snapshot("s2", "u2", paused: false, position: 315 * SessionSnapshot.TicksPerSecond,
+                    lastActivityDateUtc: _clock.Now));
+            var switched = engine.PollOnce(_clock.Now).Single();
+            Assert.Equal(RoomState.Waiting, switched.State);
+
+            _clock.Advance(1);
+            var rebarrier = engine.PollOnce(_clock.Now).Single();
+            Assert.Equal(RoomState.Barrier, rebarrier.State);
+            Assert.Equal("s1-win", _rooms.GetRuntime(room.Id).Barrier.SessionIds["u1"]);
+        }
+
+        [Fact]
+        public void BarrierDualSessions_NewerActivityOnOtherDeviceDoesNotInterruptBarrier()
+        {
+            var room = CreateRoom();
+            var engine = CreateEngine();
+
+            SetCandidates(
+                Snapshot("s1", "u1", paused: false, position: 50 * SessionSnapshot.TicksPerSecond,
+                    lastActivityDateUtc: _clock.Now),
+                Snapshot("s2", "u2", paused: false, position: 20 * SessionSnapshot.TicksPerSecond,
+                    lastActivityDateUtc: _clock.Now));
+            var started = engine.PollOnce(_clock.Now).Single();
+            Assert.Equal(RoomState.Barrier, started.State);
+            Assert.Equal("s1", _rooms.GetRuntime(room.Id).Barrier.SessionIds["u1"]);
+
+            // During Barrier, another session for u1 reports a newer activity timestamp.
+            _clock.Advance(2);
+            var now = _clock.Now;
+            SetCandidates(
+                Snapshot("s1-win", "u1", paused: false, position: 5 * SessionSnapshot.TicksPerSecond,
+                    lastActivityDateUtc: now),
+                Snapshot("s1", "u1", paused: true, position: 50 * SessionSnapshot.TicksPerSecond,
+                    lastActivityDateUtc: now.AddSeconds(-1)),
+                Snapshot("s2", "u2", paused: true, position: 20 * SessionSnapshot.TicksPerSecond,
+                    lastActivityDateUtc: now));
+            var seeking = engine.PollOnce(now).Single();
+
+            var runtime = _rooms.GetRuntime(room.Id);
+            Assert.Equal(RoomState.Barrier, seeking.State);
+            Assert.Equal(BarrierStage.Seek, runtime.Barrier.Stage);
+            Assert.Equal("s1", runtime.Barrier.SessionIds["u1"]);
+            Assert.Equal(50 * SessionSnapshot.TicksPerSecond, runtime.Barrier.PrimaryPositionTicks);
+        }
+
+        [Fact]
+        public void WatchingDualSessions_ExplicitResyncOrLaggingAllowsSwitchingToNewerDevice()
+        {
+            var room = CreateRoom();
+            var engine = CreateEngine();
+            EnterWatching(engine, room);
+            _issuer.Issued.Clear();
+
+            // Explicit resync clears previous bindings so the room can pick the fresher device.
+            var resync = _rooms.Action(room.Id, "resync", null, _issuer, _clock.Now);
+            Assert.Null(resync.Error);
+
+            _clock.Advance(1);
+            var now = _clock.Now;
+            SetCandidates(
+                Snapshot("s1-win", "u1", paused: false, position: 10 * SessionSnapshot.TicksPerSecond,
+                    lastActivityDateUtc: now),
+                Snapshot("s1", "u1", paused: false, position: 51 * SessionSnapshot.TicksPerSecond,
+                    lastActivityDateUtc: now.AddSeconds(-2)),
+                Snapshot("s2", "u2", paused: false, position: 51 * SessionSnapshot.TicksPerSecond,
+                    lastActivityDateUtc: now));
+            var afterResync = engine.PollOnce(now).Single();
+            Assert.Equal(RoomState.Barrier, afterResync.State);
+            Assert.Equal("s1-win", _rooms.GetRuntime(room.Id).Barrier.SessionIds["u1"]);
+
+            // Once bound, if the old device goes idle for >15s while another stays active,
+            // normal lagging filtering allows switching to the active device.
+            var runtime = _rooms.GetRuntime(room.Id);
+            runtime.ResetToWaiting();
+            EnterWatching(engine, room);
+            _issuer.Issued.Clear();
+
+            _clock.Advance(20);
+            now = _clock.Now;
+            SetCandidates(
+                Snapshot("s1", "u1", paused: false, position: 52 * SessionSnapshot.TicksPerSecond,
+                    lastActivityDateUtc: now.AddSeconds(-17)),
+                Snapshot("s1-win", "u1", paused: false, position: 52 * SessionSnapshot.TicksPerSecond,
+                    lastActivityDateUtc: now),
+                Snapshot("s2", "u2", paused: false, position: 52 * SessionSnapshot.TicksPerSecond,
+                    lastActivityDateUtc: now));
+            var afterLag = engine.PollOnce(now).Single();
+            Assert.Equal(RoomState.Waiting, afterLag.State);
+            _clock.Advance(1);
+            var rebarrier = engine.PollOnce(_clock.Now).Single();
+            Assert.Equal(RoomState.Barrier, rebarrier.State);
+            Assert.Equal("s1-win", runtime.Barrier.SessionIds["u1"]);
+        }
+
+        [Fact]
         public void WatchingTick_CaseInsensitiveUserIdMatchesRuntimeDictionaries()
         {
             var room = _rooms.CreateRoom(

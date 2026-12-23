@@ -531,6 +531,70 @@ namespace Emby.Plugins.WatchTogether.Tests
             Assert.Equal("itemA", result["u2"].ItemId);
         }
 
+        [Fact]
+        public void SelectWithPreviousDiagnostics_BoundActiveSessionWinsOverNewerActivityOnSameItem()
+        {
+            var previous = SnapshotAt("s1-etlp", "u1", "itemA", TestNow.AddSeconds(-4));
+            var boundCurrent = SnapshotAt("s1-etlp", "u1", "itemA", TestNow.AddSeconds(-3));
+            var newerOther = SnapshotAt("s1-win", "u1", "itemA", TestNow.AddSeconds(-1));
+
+            var diagnostics = InvokeSelectWithPreviousDiagnostics(
+                new[] { newerOther, boundCurrent },
+                new[] { "u1" },
+                new Dictionary<string, SessionSnapshot> { ["u1"] = previous });
+            var selected = (IReadOnlyDictionary<string, SessionSnapshot>)
+                diagnostics.GetType().GetProperty("Selected").GetValue(diagnostics);
+
+            Assert.Equal("s1-etlp", selected["u1"].SessionId);
+            Assert.Equal("selected", GetDisposition(diagnostics, "s1-etlp"));
+            Assert.Equal("previous-selection-filtered", GetDisposition(diagnostics, "s1-win"));
+        }
+
+        [Fact]
+        public void SelectWithPreviousDiagnostics_BoundActiveSessionSwitchesWhenLaggingStoppedOrLosingRawControl()
+        {
+            var previous = SnapshotAt("s1-etlp", "u1", "itemA", TestNow.AddSeconds(-4));
+            var newerOther = SnapshotAt("s1-win", "u1", "itemA", TestNow.AddSeconds(-1));
+
+            // Lagging beyond 15s behind the user's newest session releases stickiness.
+            var laggingDiagnostics = InvokeSelectWithPreviousDiagnostics(
+                new[] { SnapshotAt("s1-etlp", "u1", "itemA", TestNow.AddSeconds(-17)), newerOther },
+                new[] { "u1" },
+                new Dictionary<string, SessionSnapshot> { ["u1"] = previous });
+            var laggingSelected = (IReadOnlyDictionary<string, SessionSnapshot>)
+                laggingDiagnostics.GetType().GetProperty("Selected").GetValue(laggingDiagnostics);
+            Assert.Equal("s1-win", laggingSelected["u1"].SessionId);
+            Assert.Equal("lagging", GetDisposition(laggingDiagnostics, "s1-etlp"));
+
+            // Losing raw remote control outside recovery mode yields to the controllable session.
+            var degradedDiagnostics = InvokeSelectWithPreviousDiagnostics(
+                new[]
+                {
+                    SnapshotAt("s1-etlp", "u1", "itemA", TestNow.AddSeconds(-2), capable: true, rawSupportsRemoteControl: false),
+                    newerOther,
+                },
+                new[] { "u1" },
+                new Dictionary<string, SessionSnapshot> { ["u1"] = previous },
+                preservePreviousRecovery: false);
+            var degradedSelected = (IReadOnlyDictionary<string, SessionSnapshot>)
+                degradedDiagnostics.GetType().GetProperty("Selected").GetValue(degradedDiagnostics);
+            Assert.Equal("s1-win", degradedSelected["u1"].SessionId);
+
+            // Switching to a different item does not retain the old item binding.
+            var itemChangedDiagnostics = InvokeSelectWithPreviousDiagnostics(
+                new[]
+                {
+                    SnapshotAt("s1-etlp", "u1", "itemB", TestNow.AddSeconds(-2)),
+                    newerOther,
+                    SnapshotAt("s2", "u2", "itemA", TestNow.AddSeconds(-1)),
+                },
+                new[] { "u1", "u2" },
+                new Dictionary<string, SessionSnapshot> { ["u1"] = previous });
+            var itemChangedSelected = (IReadOnlyDictionary<string, SessionSnapshot>)
+                itemChangedDiagnostics.GetType().GetProperty("Selected").GetValue(itemChangedDiagnostics);
+            Assert.Equal("s1-win", itemChangedSelected["u1"].SessionId);
+        }
+
         private static Dictionary<string, SessionSnapshot> Select(
             IEnumerable<SessionSnapshot> candidates,
             IReadOnlyList<string> userIds)

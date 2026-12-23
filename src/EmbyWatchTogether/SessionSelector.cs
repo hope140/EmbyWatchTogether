@@ -163,6 +163,24 @@ namespace Emby.Plugins.WatchTogether
                     pair.Key,
                     preservePreviousRecovery ? previous : null);
                 var maxKey = values.Select(value => SelectionKey(value.Snapshot)).Max();
+                var boundMatch = recoveryMatch == null
+                    ? FindBoundActiveCandidate(values, pair.Key, previous, maxKey)
+                    : null;
+                if (boundMatch != null)
+                {
+                    boundMatch.Disposition = "selected";
+                    foreach (var value in values)
+                    {
+                        if (!ReferenceEquals(value, boundMatch))
+                        {
+                            value.Disposition = "previous-selection-filtered";
+                        }
+                    }
+
+                    selected[pair.Key] = boundMatch.Snapshot;
+                    continue;
+                }
+
                 var latest = recoveryMatch != null
                     ? new List<SelectionCandidate> { recoveryMatch }
                     : values
@@ -511,6 +529,30 @@ namespace Emby.Plugins.WatchTogether
                 right != null &&
                 string.Equals(left.SessionId, right.SessionId, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(left.ItemId, right.ItemId, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static SelectionCandidate FindBoundActiveCandidate(
+            IReadOnlyList<SelectionCandidate> values,
+            string userId,
+            IReadOnlyDictionary<string, SessionSnapshot> previous,
+            (int active, int rawCapabilityRank, int effectiveCapabilityRank, long activityTicks) maxKey)
+        {
+            if (values == null || previous == null ||
+                !previous.TryGetValue(userId, out var previousSnapshot) ||
+                previousSnapshot == null ||
+                !previousSnapshot.SupportsRemoteControl)
+            {
+                return null;
+            }
+
+            var matches = values
+                .Where(value =>
+                    HasSameIdentity(value.Snapshot, previousSnapshot) &&
+                    value.Snapshot.SupportsRemoteControl &&
+                    SelectionKey(value.Snapshot).active >= maxKey.active &&
+                    SelectionKey(value.Snapshot).rawCapabilityRank >= maxKey.rawCapabilityRank)
+                .ToList();
+            return matches.Count == 1 ? matches[0] : null;
         }
 
         private static SelectionCandidate FindPreviousRecoveryCandidate(

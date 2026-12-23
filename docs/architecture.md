@@ -26,7 +26,7 @@ Plugin ──> WatchTogetherEntryPoint ──> RoomManager ──> RoomStore (ro
 ```
 
 - `SessionBridge` 将 Emby 会话和事件适配为快照、命令和立即轮询唤醒；`SendPlayItemAsync` 通过 Emby `SendPlayCommand` 请求当前会话打开指定 Item。内置命令发送器只向调用方返回稳定错误码，完整异常仅写入服务器私有日志。
-- `SessionSelector` 为参与者选择有效会话并绑定 session identity，初始绑定优先选择原始远控标志满足 `RoomEligibility` 的会话；只有已进入 `Watching` 的绑定身份才允许使用短时远控恢复，避免旧会话确认新设备命令。房间状态、诊断和管理员播放控制在房间 gate 内读取当前会话，并复用当前绑定解除同分；缺少仍有效的唯一绑定时跳过歧义会话。
+- `SessionSelector` 为参与者选择有效会话并绑定 session identity，初始绑定优先选择原始远控标志满足 `RoomEligibility` 的会话；只有已进入 `Watching` 或 `Handoff` 的绑定身份才允许使用短时远控恢复，避免旧会话确认新设备命令。单用户在同一影片下存在多个在线会话时，通过 60 秒过期、15 秒相对落后与共同 Item 过滤后，若存在唯一与当前已绑定 `SessionId+ItemId` 一致且保持原始远控资格的会话，优先维持该绑定而不被另一台更活跃的同账号设备抢占；原会话退出、停止、换片、失去远控、落后超 15 秒或显式重新同步后恢复正常重选。多共同 Item 评分与公开无状态 `Select` 语义保持不变；房间状态、诊断和管理员播放控制在房间 gate 内读取当前会话并复用当前绑定，缺少仍有效的唯一绑定时跳过歧义会话。
 - `RoomManager` 管理房间元数据和每房间 `RoomRuntime`；房间命令、消息目标和离开后的播放副作用在每房间 gate 内重新校验当前房间、成员关系、服务器和会话身份，消息网络发送在退出 gate 后通过 5 秒有界 issuer 执行；`RoomStore` 只持久化房间元数据。房间保留 `CreatorUserId` 和 `IsSelfService`，旧 JSON 缺失字段时回退到旧管理员创建语义。暂离先完成暂停检查和尝试，再发送可选提示；提示读取或传输失败不改写暂停结果，已重新加入时跳过旧提示。
 - `RoomInvitationManager` 保存运行时邀请码的校验值、创建者、名称和有效期，不保存明文邀请码或独立持久化文件。接受操作在其串行边界内调用 `RoomManager` 原子创建完整双人房间，创建成功后清除该创建者的全部待接受邀请；重启会丢弃未接受邀请。
 - `SyncEngine` 的后台轮询每次读取一批 Emby 会话快照，最多并行推进 4 个房间。同一房间最多运行一个同步任务，并在该房间的 gate 内推进状态机。房间正忙时，调度器在后续轮询使用新快照，不堆积历史任务。快照提供器故障会使之前的观察失效，持续故障会清除每个房间的待确认命令，即使某个房间在故障发生时正忙。命令在开始调用 Emby 传输时计时，观察时间仍用于快照和状态判断。房间状态包括 `Waiting`、`Handoff`、`Barrier`、`Watching`、`Recovering`、`Unavailable`。`Handoff` 让参与者打开主用户当前 Item，通常确认后再转入由 `Barrier` 负责的时间轴对齐；主用户恢复播放后仅观察自然对齐，满足完整条件时无控制地进入 `Watching`；`Recovering` 只等待非 Primary 参与者原 User、原 SessionId 和原 ItemId 的短暂恢复，Primary 缺失继续走停止 debounce 和晚到换集候选。
