@@ -351,12 +351,14 @@ namespace Emby.Plugins.WatchTogether.Tests
                 return;
             }
 
-            Assert.Contains(("u2", RemoteCommands.Pause, (long?)null), f.Issuer.Calls);
-            follower.PlayState.IsPaused = true;
-            f.Poll(f.Now.AddSeconds(6.5));
             Assert.Contains(("u2", RemoteCommands.Seek, (long?)primary.PlayState.PositionTicks), f.Issuer.Calls);
             follower.PlayState.PositionTicks = primary.PlayState.PositionTicks;
-            f.Poll(f.Now.AddSeconds(7));
+            f.Poll(f.Now.AddSeconds(6.5));
+            follower.PlayState.PositionTicks = primary.PlayState.PositionTicks + SessionSnapshot.TicksPerSecond;
+            f.Poll(f.Now.AddSeconds(7.5));
+            Assert.Contains(("u2", RemoteCommands.Pause, (long?)null), f.Issuer.Calls);
+            follower.PlayState.IsPaused = true;
+            f.Poll(f.Now.AddSeconds(7.75));
             Assert.Equal(RoomState.Watching, runtime.State);
             Assert.DoesNotContain(f.Issuer.Calls, c => c.user == "u1");
             Assert.DoesNotContain(f.Issuer.Calls, c => c.command == RemoteCommands.Unpause);

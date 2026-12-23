@@ -64,7 +64,7 @@ S124 已随 v1.7.0.1 发布，使用 V16 页面/控制器缓存键，去除 Dash
 
 起播 `Barrier` 按 Pause → Seek（仅非锚点用户）→ Restore 执行，远程命令等待会话快照确认；进入 Restore 前，锚点和另一端都必须在固定 Seek 目标的容差内。Seek 未确认时保留原目标和原播放意图，并在同一 Barrier 的绝对预算内重试；只有检测到锚点有当前远程命令无法解释的明显新位置操作时，才显式重建 Barrier。正常 `Watching` 期间传播明确暂停/继续和明显手动 Seek，持续明显漂移满足门槛时触发低频 Barrier；同一 Session/Item 的原始远控标志短暂丢失且仍有有效能力证据、没有 Pending 命令时，使用绑定身份和受影响用户集合的 8 秒内存恢复窗口，期间不发送命令，恢复后继续观察，超时或条件变化仍进入严格等待。
 
-Barrier 在当前快照已满足条件且没有待确认命令时，同轮继续推进下一阶段，最多经过 Pause → Seek → Restore；已满足的 Pause/Restore 不重复发送。发出需要改变状态的命令后立即结束本轮阶段推进，继续等待后续轮询的快照确认。Watching 检测到明确手动 Seek 时，当轮启动 Barrier 的暂停阶段。以上变化缩短调度等待，不能强制客户端更快执行或上报。
+Barrier 在当前快照已满足条件且没有待确认命令时，同轮继续推进下一阶段，最多经过 Pause → Seek → Restore；已满足的 Pause/Restore 不重复发送。发出需要改变状态的命令后立即结束本轮阶段推进，继续等待后续轮询的快照确认。从 `Waiting` 首次自动进入 `Barrier` 时，若主用户已处于暂停状态且被控端以播放态加入，先趁其播放态完成必要 `Seek` 并等待进度实际推进（至少观察 1 秒或靠近 2 秒容差上限，最长 5 秒兜底）后再发出 `Pause`，全程不发送 `Unpause`；等待期间主用户恢复播放或被控端自行暂停时立即取消等待。Watching 检测到明确手动 Seek 时，当轮启动 Barrier 的暂停阶段。以上变化缩短调度等待，不能强制客户端更快执行或上报。
 
 主用户在 `Watching` 中从 Item A 切换到 Item B 时，`SyncEngine` 先记录主用户 Item 变化并进入独立的 `Handoff` runtime。该 runtime 绑定目标 Item、主用户 Session identity、参与者 Session identity 和 generation。参与者尚未位于 B 时，通过 `IPlayItemIssuer` 发起一次有界的 `PlayItem(B)`，随后只接受当前参与者用户、当前 Session 和 `SessionSnapshot.ItemId == B` 的确认；目标变化会使旧 generation 失效。参与者已经位于 B 时跳过 PlayItem，直接进入 `Barrier`，由 Barrier 重新暂停、定位和恢复播放意图。PlayItem 请求本身的成功不等于播放器完成打开，确认超时或有限重试失败会清理 Handoff 并回到安全的 `Waiting`。
 

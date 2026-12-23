@@ -345,6 +345,7 @@
 ## 44. 提前暂停等待必须绑定加载观察与恢复意图
 
 - Item 出现不等于播放器首帧就绪；正的起播位置也可能只是固定的起播参数。自动换片先正常发出参与者 PlayItem，主用户同目标有效快照至少观察 1 秒且进度推进后才请求 Pause。参与者目标也独立观察，不能复用主用户或 Handoff 的计时。
+- 2026-12-23 补充（主控暂停时的播放态入房对齐）：普通从 `Waiting` 首次自动进入 `Barrier` 且主控已暂停、被控以播放态加入时，仅在片头 ≤0.25s 盲等 1 秒会漏掉续播入房及跨位置暂停态 Seek 后的客户端加载转圈。现改为：同位置入房（差 ≤2s）等待被控端真实进度推进（≥100ms 且满 1 秒观察或接近 2 秒容差上限，最长 5 秒兜底）后再发 `Pause`；跨位置入房趁被控端播放态先发 `Seek` 到主控位置，落地并观察推进后再发 `Pause`，全程不发 `Unpause`；播放态 `Seek` 失败或未入容差时回退标准 `Pause → Seek → Restore`。等待期间主控恢复播放或被控自行暂停立即退出等待。`SyncEngineTests.PausedHostStartup_*` 与 `StoppedPlaybackTests.StopThenReopenWithLargeGap_OnlyTwoVerifiedStartsAllowAutomaticSeek` 覆盖上述路径；服务器观察仍不能证明首帧已渲染，需实机复核。
 - Pause 传输成功不能当作暂停 ACK，必须由后续相同身份的暂停快照确认；暂停等待阶段不能覆盖原来的播放意图。原已暂停或插件请求前手动暂停保留 true，成功后显式交给 Barrier，不能把插件造成的 IsPaused=true 误认为原始暂停意图。不可观察的同值本地 Pause 仍无法与插件保持暂停区分。
 - 成功判断必须排在绝对期限检查之后，晚到 Item/ACK 不能绕过 10 秒截止。主用户恢复播放退休旧恢复意图，改为原期限内无控制观察；明显 Seek、再次暂停、身份/媒体/权限变化和失败则要求显式重同步。后续普通 Waiting Pause、自动 Barrier 或新 Handoff 不能复活已失败操作。失败锁定跨通用 reset 保留，仅在管理员或成员 resync 真正获接受后显式清除。
 - `HandoffPrimaryHoldTests` 验证零/固定正位置、并行加载、Pause ACK 与尝试上限、原始/请求前手动暂停、等待中继续/Seek/Session/MediaSource/时长/权限变化、目标迟到和显式恢复。旧 Handoff 回归保留断言，并补真实的进度和 Pause ACK；长时间夹具新增快照必须使用当前时间，默认历史时间戳不能用于证明暖机条件。

@@ -113,5 +113,15 @@ namespace Emby.Plugins.WatchTogether
         // This is a server-side startup heuristic, not proof of a rendered frame.
         public const double MediaHandoffStartupObservationSeconds = 1.0;
 
+        // When the primary is already paused and a follower joins in playing
+        // state, wait briefly for actual position progress before pausing so
+        // the client can finish buffering and render a frame instead of
+        // spinning indefinitely.
+        public const double StartupFollowerMinObservationSeconds = 1.0;
+
+        public const double StartupFollowerReadyTimeoutSeconds = 5.0;
+
+        public const long StartupFollowerProgressTicks = TicksPerSecond / 10;
+
     }
 }

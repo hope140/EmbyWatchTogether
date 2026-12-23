@@ -755,9 +755,10 @@ namespace Emby.Plugins.WatchTogether
                 if (runtime.State != RoomState.Barrier)
                 {
                     StartBarrier(runtime, room, snapshots, now);
-                    // Preview: only the automatic first alignment of a paused host
-                    // and a peer still starting from the beginning. Normal controls,
-                    // a manual resync, and recovery paths keep their old timing.
+                    // When the primary is already paused and the follower joins
+                    // in playing state, let the follower seek (if needed) and
+                    // advance playback briefly before issuing the initial Pause,
+                    // avoiding clients getting stuck on a loading spinner.
                     var primary = snapshots[room.PrimaryUserId];
                     string followerUserId = room.GetOtherJoinedUserId(room.PrimaryUserId);
                     SessionSnapshot follower = null;
@@ -765,12 +766,16 @@ namespace Emby.Plugins.WatchTogether
                     {
                         snapshots.TryGetValue(followerUserId, out follower);
                     }
-                    if (!automaticRetry && primary.IsPaused && follower != null &&
-                        follower.HasPosition && !follower.IsPaused &&
-                        follower.PositionTicks <= SyncConstants.TicksPerSecond / 4)
+                    if (!automaticRetry && primary.IsPaused && follower != null && !follower.IsPaused)
                     {
-                        runtime.Barrier.StartupPauseNotBeforeUtc = now.AddSeconds(1);
-                        _logger?.Info($"Room {room.Id}: preview waits 1s before initial follower pause");
+                        runtime.Barrier.StartupFollowerPlayingHold = true;
+                        if (follower.HasPosition && primary.HasPosition &&
+                            Math.Abs(follower.PositionTicks - primary.PositionTicks) <= SyncConstants.SeekToleranceTicks)
+                        {
+                            runtime.Barrier.StartupObservationStartedAtUtc = now;
+                            runtime.Barrier.StartupInitialPositionTicks = follower.PositionTicks;
+                        }
+                        _logger?.Info($"Room {room.Id}: waiting for initial follower playback progress before pause");
                     }
                 }
 
@@ -4288,20 +4293,12 @@ namespace Emby.Plugins.WatchTogether
                     {
                         if (!positionsAvailable) return;
 
-                        if (barrier.StartupPauseNotBeforeUtc.HasValue)
+                        if (barrier.StartupFollowerPlayingHold)
                         {
-                            var primary = snapshots[barrier.AnchorUserId];
-                            var followerAtStartup = snapshots.First(p =>
-                                !string.Equals(p.Key, barrier.AnchorUserId, StringComparison.OrdinalIgnoreCase)).Value;
-                            if (primary.IsPaused && !followerAtStartup.IsPaused &&
-                                now < barrier.StartupPauseNotBeforeUtc.Value)
+                            if (HoldInitialPlayingFollowerBeforePause(runtime, room, barrier, snapshots, now))
                             {
                                 return;
                             }
-
-                            barrier.StartupPauseNotBeforeUtc = null;
-                            barrier.PrimaryPaused = primary.IsPaused;
-                            barrier.StartedAtUtc = now;
                         }
 
 
@@ -4570,6 +4567,98 @@ namespace Emby.Plugins.WatchTogether
 
                     return;
             }
+        }
+
+        private static void ClearStartupFollowerHold(BarrierState barrier, bool primaryPaused, DateTimeOffset now)
+        {
+            barrier.StartupFollowerPlayingHold = false;
+            barrier.StartupObservationStartedAtUtc = null;
+            barrier.StartupInitialPositionTicks = null;
+            barrier.StartupSeekIssued = false;
+            barrier.PrimaryPaused = primaryPaused;
+            barrier.StartedAtUtc = now;
+        }
+
+        private bool HoldInitialPlayingFollowerBeforePause(
+            RoomRuntime runtime,
+            Room room,
+            BarrierState barrier,
+            IReadOnlyDictionary<string, SessionSnapshot> snapshots,
+            DateTimeOffset now)
+        {
+            var primary = snapshots[barrier.AnchorUserId];
+            string followerUserId = room.GetOtherJoinedUserId(barrier.AnchorUserId);
+            if (string.IsNullOrEmpty(followerUserId) ||
+                !snapshots.TryGetValue(followerUserId, out var follower) ||
+                follower == null ||
+                !primary.IsPaused ||
+                follower.IsPaused)
+            {
+                ClearStartupFollowerHold(barrier, primary.IsPaused, now);
+                return false;
+            }
+
+            long targetTicks = primary.PositionTicks;
+            barrier.PrimaryPositionTicks = targetTicks;
+            bool withinTolerance = Math.Abs(follower.PositionTicks - targetTicks) <= SyncConstants.SeekToleranceTicks;
+
+            if (!withinTolerance)
+            {
+                if (!barrier.StartupSeekIssued)
+                {
+                    if (!Issue(runtime, room, followerUserId, follower, RemoteCommands.Seek, targetTicks, now, out _))
+                    {
+                        // Fall back to standard Pause -> Seek -> Restore if the playing-state Seek cannot be issued.
+                        ClearStartupFollowerHold(barrier, primary.IsPaused, now);
+                        return false;
+                    }
+
+                    barrier.StartupSeekIssued = true;
+                    barrier.StartupObservationStartedAtUtc = now;
+                    barrier.StartupInitialPositionTicks = null;
+                    barrier.StartedAtUtc = now;
+                    return true;
+                }
+
+                if (runtime.Pending.ContainsKey(followerUserId))
+                {
+                    return true;
+                }
+
+                // Seek finished or cleared without reaching tolerance; fall back to standard Pause -> Seek.
+                ClearStartupFollowerHold(barrier, primary.IsPaused, now);
+                return false;
+            }
+
+            if (runtime.Pending.ContainsKey(followerUserId))
+            {
+                return true;
+            }
+
+            if (!barrier.StartupInitialPositionTicks.HasValue)
+            {
+                barrier.StartupInitialPositionTicks = follower.PositionTicks;
+                barrier.StartupObservationStartedAtUtc = now;
+                return true;
+            }
+
+            long advanceTicks = follower.PositionTicks - barrier.StartupInitialPositionTicks.Value;
+            bool advanced = advanceTicks >= SyncConstants.StartupFollowerProgressTicks;
+            double observedSeconds = barrier.StartupObservationStartedAtUtc.HasValue
+                ? (now - barrier.StartupObservationStartedAtUtc.Value).TotalSeconds
+                : 0;
+            bool nearUpperTolerance = follower.PositionTicks >= targetTicks + (SyncConstants.SeekToleranceTicks / 2);
+            bool readyToPause = advanced &&
+                (observedSeconds >= SyncConstants.StartupFollowerMinObservationSeconds || nearUpperTolerance);
+            bool timedOut = observedSeconds >= SyncConstants.StartupFollowerReadyTimeoutSeconds;
+
+            if (!readyToPause && !timedOut)
+            {
+                return true;
+            }
+
+            ClearStartupFollowerHold(barrier, primary.IsPaused, now);
+            return false;
         }
 
         private void WaitForEligiblePlayback(

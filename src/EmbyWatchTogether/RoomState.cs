@@ -44,7 +44,13 @@ namespace Emby.Plugins.WatchTogether
 
         internal bool RefreshPauseIntentBeforeFirstPause { get; set; }
 
-        internal DateTimeOffset? StartupPauseNotBeforeUtc { get; set; }
+        internal bool StartupFollowerPlayingHold { get; set; }
+
+        internal DateTimeOffset? StartupObservationStartedAtUtc { get; set; }
+
+        internal long? StartupInitialPositionTicks { get; set; }
+
+        internal bool StartupSeekIssued { get; set; }
 
         public string ItemId { get; set; }
 

@@ -6901,9 +6901,15 @@ namespace Emby.Plugins.WatchTogether.Tests
             engine.PollOnce(_clock.Now);
             _clock.Advance(0.5);
             engine.PollOnce(_clock.Now);
+            _clock.Advance(0.5);
+            // Still stalled at 0s (no actual playback advance yet): keep waiting.
+            engine.PollOnce(_clock.Now);
             Assert.Empty(_issuer.Issued);
 
-            _clock.Advance(0.5);
+            // Once playback actually advances and the 1s observation window has elapsed, issue Pause.
+            SetCandidates(Snapshot("s1", "u1", true, 12500000),
+                Snapshot("s2", "u2", false, 10000000));
+            _clock.Advance(0.1);
             engine.PollOnce(_clock.Now);
             var command = Assert.Single(_issuer.Issued);
             Assert.Equal(RemoteCommands.Pause, command.command);
@@ -6916,14 +6922,122 @@ namespace Emby.Plugins.WatchTogether.Tests
         }
 
         [Fact]
-        public void PausedHostStartupPreview_ExistingPlaybackIsNotDelayed()
+        public void PausedHostStartup_CrossPositionPlayingFollowerSeeksBeforePausing()
         {
-            CreateRoom();
+            var room = CreateRoom();
             using var engine = CreateEngine();
-            SetCandidates(Snapshot("s1", "u1", true, 60000000),
-                Snapshot("s2", "u2", false, 30000000));
+            long hostTarget = 120 * SessionSnapshot.TicksPerSecond;
+
+            // Host is paused at 120s; follower joins playing from 0s (or another position).
+            SetCandidates(Snapshot("s1", "u1", true, hostTarget),
+                Snapshot("s2", "u2", false, 30 * SessionSnapshot.TicksPerSecond));
             engine.PollOnce(_clock.Now);
-            Assert.Equal(RemoteCommands.Pause, Assert.Single(_issuer.Issued).command);
+
+            var firstCommand = Assert.Single(_issuer.Issued);
+            Assert.Equal("u2", firstCommand.userId);
+            Assert.Equal(RemoteCommands.Seek, firstCommand.command);
+            Assert.Equal(hostTarget, firstCommand.positionTicks);
+
+            // Follower lands at 120s while still playing; do not pause immediately before progress.
+            _clock.Advance(0.5);
+            SetCandidates(Snapshot("s1", "u1", true, hostTarget),
+                Snapshot("s2", "u2", false, hostTarget));
+            engine.PollOnce(_clock.Now);
+            Assert.Single(_issuer.Issued);
+
+            // Follower advances playback at the target position; now issue Pause to freeze on a rendered frame.
+            _clock.Advance(1.0);
+            SetCandidates(Snapshot("s1", "u1", true, hostTarget),
+                Snapshot("s2", "u2", false, hostTarget + SessionSnapshot.TicksPerSecond));
+            engine.PollOnce(_clock.Now);
+            Assert.Equal(2, _issuer.Issued.Count);
+            Assert.Equal(RemoteCommands.Pause, _issuer.Issued[1].command);
+            Assert.Equal("u2", _issuer.Issued[1].userId);
+
+            // Follower acknowledges Pause within tolerance -> enter Watching with zero Unpause and no second Seek.
+            _clock.Advance(0.1);
+            SetCandidates(Snapshot("s1", "u1", true, hostTarget),
+                Snapshot("s2", "u2", true, hostTarget + SessionSnapshot.TicksPerSecond));
+            var result = engine.PollOnce(_clock.Now).Single();
+            Assert.Equal(RoomState.Watching, result.State);
+            Assert.Equal(2, _issuer.Issued.Count);
+            Assert.DoesNotContain(_issuer.Issued, issued => issued.command == RemoteCommands.Unpause);
+        }
+
+        [Fact]
+        public void PausedHostStartup_ResumePositionSameAsHostWaitsForProgressBeforePausing()
+        {
+            var room = CreateRoom();
+            using var engine = CreateEngine();
+            long hostTarget = 3860 * SessionSnapshot.TicksPerSecond;
+            long followerStart = 38597 * SessionSnapshot.TicksPerSecond / 10;
+
+            // Reproduce the 2026-12-20 21:18:54 case: follower resumes at 3859.7s while host is paused at 3860s.
+            SetCandidates(Snapshot("s1", "u1", true, hostTarget),
+                Snapshot("s2", "u2", false, followerStart));
+            engine.PollOnce(_clock.Now);
+            Assert.Empty(_issuer.Issued);
+
+            // Still static after 0.5s: do not prematurely pause before playback progresses.
+            _clock.Advance(0.5);
+            engine.PollOnce(_clock.Now);
+            Assert.Empty(_issuer.Issued);
+
+            // Once follower progresses and reaches the 1s observation mark, pause cleanly.
+            _clock.Advance(0.5);
+            SetCandidates(Snapshot("s1", "u1", true, hostTarget),
+                Snapshot("s2", "u2", false, followerStart + SessionSnapshot.TicksPerSecond));
+            engine.PollOnce(_clock.Now);
+            var pause = Assert.Single(_issuer.Issued);
+            Assert.Equal(RemoteCommands.Pause, pause.command);
+            Assert.Equal("u2", pause.userId);
+        }
+
+        [Fact]
+        public void PausedHostStartup_FallbackTimeoutPausesStalledFollowerWithoutUnpause()
+        {
+            var room = CreateRoom();
+            using var engine = CreateEngine();
+            long hostTarget = 50 * SessionSnapshot.TicksPerSecond;
+
+            SetCandidates(Snapshot("s1", "u1", true, hostTarget),
+                Snapshot("s2", "u2", false, hostTarget));
+            engine.PollOnce(_clock.Now);
+            Assert.Empty(_issuer.Issued);
+
+            _clock.Advance(SyncConstants.StartupFollowerReadyTimeoutSeconds - 0.1);
+            engine.PollOnce(_clock.Now);
+            Assert.Empty(_issuer.Issued);
+
+            // At the bounded 5s fallback timeout, pause even if the client never reported progress.
+            _clock.Advance(0.2);
+            engine.PollOnce(_clock.Now);
+            var pause = Assert.Single(_issuer.Issued);
+            Assert.Equal(RemoteCommands.Pause, pause.command);
+            Assert.DoesNotContain(_issuer.Issued, issued => issued.command == RemoteCommands.Unpause);
+        }
+
+        [Fact]
+        public void PausedHostStartup_NearUpperTolerancePausesImmediatelyOnceProgressObserved()
+        {
+            var room = CreateRoom();
+            using var engine = CreateEngine();
+            long hostTarget = 120 * SessionSnapshot.TicksPerSecond;
+            long followerStart = 1212 * SessionSnapshot.TicksPerSecond / 10; // 121.2s (1.2s ahead of host)
+
+            SetCandidates(Snapshot("s1", "u1", true, hostTarget),
+                Snapshot("s2", "u2", false, followerStart));
+            engine.PollOnce(_clock.Now);
+            Assert.Empty(_issuer.Issued);
+
+            // Only 0.3s elapsed, but follower already advanced and is near the upper 2s tolerance -> pause immediately
+            // so it stays within tolerance and avoids triggering a second paused Seek.
+            _clock.Advance(0.3);
+            SetCandidates(Snapshot("s1", "u1", true, hostTarget),
+                Snapshot("s2", "u2", false, followerStart + 3 * SessionSnapshot.TicksPerSecond / 10));
+            engine.PollOnce(_clock.Now);
+            var pause = Assert.Single(_issuer.Issued);
+            Assert.Equal(RemoteCommands.Pause, pause.command);
         }
 
         [Fact]
