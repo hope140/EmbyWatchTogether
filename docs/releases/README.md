@@ -8,7 +8,7 @@
 
 ## 当前测试版
 
-- [v1.8.1.5 测试版说明](v1.8.1.5.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.5)。修复同账号多设备同影片来回切换，统一用户 ID 大小写比较并清理同步冗余。需手动安装。
+- [v1.8.1.6 测试版说明](v1.8.1.6.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.6)。改进主控端已暂停时被控端入房一直转圈的问题，先确认进度推进后再定格暂停。需手动安装。
 
 
 ## 历史正式版
@@ -32,6 +32,7 @@
 
 ## 历史测试版
 
+- [v1.8.1.5 测试版说明](v1.8.1.5.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.5)。修复同账号多设备同影片来回切换，统一用户 ID 大小写比较并清理同步冗余。需手动安装。
 - [v1.8.1.4 测试版说明](v1.8.1.4.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.4)。修复重开同一视频和房间刷新问题，调整同步提示。需手动安装。
 - [v1.8.0.5 测试版说明](v1.8.0.5.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.5)。改进多房间同步、命令计时、暂离暂停、结束房间与换集显示。
 
