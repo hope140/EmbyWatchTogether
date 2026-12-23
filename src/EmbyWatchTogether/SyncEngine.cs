@@ -314,12 +314,7 @@ namespace Emby.Plugins.WatchTogether
                     {
                         if (runtime.State != RoomState.Unavailable)
                             _logger?.Info($"Room {room.Id}: marked unavailable (server mismatch)");
-                        runtime.State = RoomState.Unavailable;
-                        runtime.Error = "room server is unavailable";
-                        runtime.Barrier = null;
-                        runtime.Pending.Clear();
-                        runtime.ClearMediaHandoff();
-                        runtime.ClearPrimaryItemTransitionCandidate();
+                        runtime.MarkUnavailable("room server is unavailable");
                         return Result(room, runtime, eligible: false);
                     }
 
@@ -4291,7 +4286,14 @@ namespace Emby.Plugins.WatchTogether
                 case BarrierStage.Pause:
                     if (!barrier.PauseSent)
                     {
-                        if (!positionsAvailable) return;
+                        if (!positionsAvailable)
+                        {
+                            if ((now - barrier.StartedAtUtc).TotalSeconds >= SyncConstants.BarrierPositionReadyTimeoutSeconds)
+                            {
+                                ScheduleBarrierRetry(runtime, room.Id, "barrier waiting for playback position timed out", now);
+                            }
+                            return;
+                        }
 
                         if (barrier.StartupFollowerPlayingHold)
                         {
@@ -5419,7 +5421,7 @@ namespace Emby.Plugins.WatchTogether
                     continue;
                 }
 
-                long target = align.TargetPositionTicks ?? anchor.PositionTicks;
+                long target = anchor.PositionTicks;
                 if (Math.Abs(follower.PositionTicks - target) <= SyncConstants.SeekToleranceTicks)
                 {
                     runtime.PauseAlign.Remove(userId);

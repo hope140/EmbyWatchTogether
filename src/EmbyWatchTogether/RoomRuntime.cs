@@ -341,6 +341,33 @@ namespace Emby.Plugins.WatchTogether
             };
         }
 
+        internal void MarkUnavailable(string error)
+        {
+            NotificationOperation = new object();
+            StopNotificationOperation = null;
+            RetryNotificationSent = false;
+            State = RoomState.Unavailable;
+            Error = error;
+            StopStartSequence = null;
+            Barrier = null;
+            Pending.Clear();
+            WaitingPauseRetries.Clear();
+            Suppressed.Clear();
+            PauseAlign.Clear();
+            LastSeekAtUtc.Clear();
+            Previous.Clear();
+            PreviousAtUtc = null;
+            MissingSessionSinceUtc = null;
+            SyncItemId = null;
+            BarrierRetryAtUtc = null;
+            ParticipantResyncRequestedUserId = null;
+            ClearMediaHandoff();
+            ClearPrimaryItemTransitionCandidate();
+            ClearTransientSessionRecovery();
+            ClearRemoteControlRecovery();
+            ClearDriftTelemetry(clearAutoRepairHistory: true);
+        }
+
         internal void EnterSnapshotUnavailableProtection()
         {
             if (!SnapshotUnavailable)

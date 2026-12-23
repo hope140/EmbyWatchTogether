@@ -55,6 +55,12 @@ namespace Emby.Plugins.WatchTogether
 
         public const double BarrierTimeoutSeconds = 3.0;
 
+        // Separate, longer readiness window while waiting for newly opened
+        // clients to report their first valid playback position before Pause
+        // can even be issued, so slow loaders (>6s) still align while stalled
+        // sessions cannot hang in BarrierStage.Pause forever.
+        public const double BarrierPositionReadyTimeoutSeconds = 15.0;
+
         // If startup fails after both clients are available, retry the barrier
         // automatically after a short cooldown instead of requiring a manual
         // resync action.

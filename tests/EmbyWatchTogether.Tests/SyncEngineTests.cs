@@ -1013,6 +1013,76 @@ namespace Emby.Plugins.WatchTogether.Tests
         }
 
         [Fact]
+        public void PollOnce_ServerMismatch_ClearsTransientRuntimeStates()
+        {
+            var room = CreateRoom();
+            string currentServerId = "server-1";
+            var engine = new SyncEngine(
+                _rooms, _provider, _issuer, () => currentServerId, () => _clock.Now,
+                pollIntervalSeconds: 1.0,
+                pauseOtherOnPlaybackStop: true,
+                notifyOtherOnPlaybackStop: false,
+                notifyOnSyncActions: false,
+                messageIssuer: _messageIssuer);
+            EnterWatching(engine, room);
+            var runtime = _rooms.GetRuntime(room.Id);
+
+            // Populate transient states across public collections and real Recovery entry.
+            runtime.Suppressed["u1"] = new SuppressedCommand { SessionId = "s1", ItemId = "i1", Command = RemoteCommands.Pause, UntilUtc = _clock.Now.AddSeconds(3) };
+            runtime.PauseAlign["u2"] = new PauseAlignState { AnchorUserId = "u1", SessionId = "s2", ItemId = "i1", CreatedAtUtc = _clock.Now };
+            runtime.WaitingPauseRetries["u2"] = new WaitingPauseRetryState { SessionId = "s2", ItemId = "i1", Attempts = 2 };
+            runtime.MissingSessionSinceUtc = _clock.Now;
+            SetCandidates(Snapshot("s1", "u1", paused: false, position: 51 * SessionSnapshot.TicksPerSecond));
+            _clock.Advance(1);
+            Assert.Equal(RoomState.Recovering, engine.PollOnce(_clock.Now).Single().State);
+            Assert.NotNull(runtime.Recovery);
+
+            currentServerId = "other-server";
+            var result = engine.PollOnce(_clock.Now).Single();
+
+            Assert.Equal(RoomState.Unavailable, result.State);
+            Assert.Empty(runtime.Previous);
+            Assert.Empty(runtime.Suppressed);
+            Assert.Empty(runtime.PauseAlign);
+            Assert.Empty(runtime.WaitingPauseRetries);
+            Assert.Null(runtime.MissingSessionSinceUtc);
+            Assert.Null(runtime.SyncItemId);
+            Assert.Null(runtime.CurrentDriftSeconds);
+            Assert.Null(runtime.Recovery);
+            Assert.Null(GetInternalProperty(runtime, "ParticipantResyncRequestedUserId"));
+            Assert.Null(GetInternalProperty(runtime, "StopStartSequence"));
+            Assert.Null(GetInternalProperty(runtime, "RemoteControlRecoveryStartedAtUtc"));
+        }
+
+        [Fact]
+        public void BarrierPause_MissingPositionExceedingReadyTimeout_SchedulesRetryInsteadOfHanging()
+        {
+            var room = CreateRoom();
+            var engine = CreateEngine();
+            var primary = Snapshot("s1", "u1", paused: false, position: 50 * SessionSnapshot.TicksPerSecond);
+            var followerWithoutPosition = Snapshot("s2", "u2", paused: false, position: 0);
+            typeof(SessionSnapshot).GetProperty("HasPosition", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                .SetValue(followerWithoutPosition, false);
+
+            SetCandidates(primary, followerWithoutPosition);
+            Assert.Equal(RoomState.Barrier, engine.PollOnce(_clock.Now).Single().State);
+            Assert.Empty(_issuer.Issued);
+
+            // Still waiting gracefully at 6s so slow loaders are not disrupted.
+            _clock.Advance(6);
+            Assert.Equal(RoomState.Barrier, engine.PollOnce(_clock.Now).Single().State);
+            Assert.Empty(_issuer.Issued);
+
+            // Exceeding the dedicated 15s readiness timeout exits Barrier safely to Waiting retry.
+            _clock.Advance(SyncConstants.BarrierPositionReadyTimeoutSeconds - 6 + 0.1);
+            var timedOut = engine.PollOnce(_clock.Now).Single();
+            var runtime = _rooms.GetRuntime(room.Id);
+            Assert.Equal(RoomState.Waiting, timedOut.State);
+            Assert.NotNull(runtime.BarrierRetryAtUtc);
+            Assert.Equal("barrier waiting for playback position timed out", runtime.Error);
+        }
+
+        [Fact]
         public void Barrier_ProgressesPauseSeekRestoreToWatching()
         {
             var room = CreateRoom();
@@ -4998,6 +5068,35 @@ namespace Emby.Plugins.WatchTogether.Tests
 
             Assert.DoesNotContain(_issuer.Issued, i => i.command == RemoteCommands.Seek);
             Assert.Empty(_rooms.GetRuntime(room.Id).PauseAlign);
+        }
+
+        [Fact]
+        public void WatchingTick_PauseAlign_UsesLatestSettledAnchorPosition()
+        {
+            var room = CreateRoom();
+            var engine = CreateEngine();
+            EnterWatching(engine, room);
+            _rooms.GetRuntime(room.Id).AckLatencySeconds["u2"] = 10.0;
+
+            // Primary pauses at 50.0s; follower is still playing at 56.0s.
+            SetCandidates(
+                Snapshot("s1", "u1", paused: true, position: 50 * SessionSnapshot.TicksPerSecond),
+                Snapshot("s2", "u2", paused: false, position: 56 * SessionSnapshot.TicksPerSecond));
+            _clock.Advance(1);
+            engine.PollOnce(_clock.Now);
+
+            // Primary settles 0.8s further at 50.8s while paused; follower confirms pause at 56.5s.
+            long settledAnchorTicks = 508 * SessionSnapshot.TicksPerSecond / 10;
+            SetCandidates(
+                Snapshot("s1", "u1", paused: true, position: settledAnchorTicks),
+                Snapshot("s2", "u2", paused: true, position: 565 * SessionSnapshot.TicksPerSecond / 10));
+            _clock.Advance(1);
+            engine.PollOnce(_clock.Now);
+
+            Assert.Contains(_issuer.Issued, i =>
+                i.userId == "u2" &&
+                i.command == RemoteCommands.Seek &&
+                i.positionTicks == settledAnchorTicks);
         }
 
         [Fact]
