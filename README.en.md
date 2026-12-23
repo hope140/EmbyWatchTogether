@@ -11,7 +11,7 @@ Watch together with another person on the same Emby Server using separate accoun
 | Channel | Download | For whom |
 | --- | --- | --- |
 | Stable | [v1.8.1.0](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.0) · [notes](docs/releases/v1.8.1.0.md) | First installs and everyday use |
-| Beta | [v1.8.1.5](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.5) · [notes](docs/releases/v1.8.1.5.md) | Keeps the bound active device when one account has multiple sessions on the same video, plus internal sync cleanup. Manual updates only. |
+| Beta | [v1.8.1.6](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.6) · [notes](docs/releases/v1.8.1.6.md) | Lets a newly joining playing follower seek and advance briefly before pausing when the host is already paused. Manual updates only. |
 
 ## Install
 
