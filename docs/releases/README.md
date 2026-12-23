@@ -1,6 +1,6 @@
 # 发布日志
 
-本页按正式版和测试版分组，各组历史按四段数字版本从高到低排列。GitHub Releases 的显示顺序可能不同。普通用户先看对应版本的 Release Notes；开发者和维护者还应阅读 [`docs/versioning.md`](../versioning.md) 与 [`docs/technical.md`](../technical.md)。
+本页按正式版和测试版分组，各组历史按四段数字版本从高到低排列。普通用户直接查看对应版本的发布说明；版本号规则与发版检查见 [`docs/versioning.md`](../versioning.md)，审核式云端发布见 [`docs/release-requests.md`](../release-requests.md)。
 
 ## 当前正式版
 
@@ -10,11 +10,9 @@
 
 - [v1.8.1.7 测试版说明](v1.8.1.7.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.7)。完善起播位置就绪超时、暂停对齐停稳目标与不可用状态清理。
 
-
 ## 历史正式版
 
 - [v1.8.0.0 说明](v1.8.0.0.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.0)
-
 - [v1.7.3.0 说明](v1.7.3.0.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.3.0)
 - [v1.7.1.0 说明](v1.7.1.0.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.1.0)
 - [v1.6.1.0](v1.6.1.0.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.6.1.0)
@@ -32,42 +30,41 @@
 
 ## 历史测试版
 
-- [v1.8.1.6 测试版说明](v1.8.1.6.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.6)。改进主控端已暂停时被控端入房一直转圈的问题，先确认进度推进后再定格暂停。
-- [v1.8.1.5 测试版说明](v1.8.1.5.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.5)。修复同账号多设备同影片来回切换，统一用户 ID 大小写比较并清理同步冗余。
-- [v1.8.1.4 测试版说明](v1.8.1.4.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.4)。修复同片重开和房间状态刷新，更新同步和控制提示。
-- [v1.8.1.3 测试版说明](v1.8.1.3.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.3)。改进同播加入、重开对齐和旧指令处理。
-- [v1.8.1.2 测试版说明](v1.8.1.2.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.2)。优化重新同步和诊断操作，移除插件自带的 GitHub 更新。
-- [v1.8.0.5 测试版说明](v1.8.0.5.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.5)。改进多房间同步、命令计时、暂离暂停、结束房间与换集显示。
-
-- [v1.8.0.4 测试版说明](v1.8.0.4.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.4)。新增西班牙语和巴西葡萄牙语。
-- [v1.8.0.3 测试版说明](v1.8.0.3.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.3)。修复等待位置时的暂停、换片恢复时的漏报，以及俄语窄屏按钮溢出。
-- [v1.8.0.2 测试版说明](v1.8.0.2.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.2)。新增日语、韩语、俄语、法语和德语。
-- [v1.8.0.1 测试版说明](v1.8.0.1.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.1)。更新邀请与房间状态显示，修复缺失位置引起的错误跳转。
-- [v1.7.3.5 测试版说明](v1.7.3.5.md) · [GitHub Pre-release 与下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.3.5)，修复同步恢复后仍显示旧错误。
-- [v1.7.3.4 测试版说明](v1.7.3.4.md) · [GitHub Pre-release 与下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.3.4)，房间每秒自动刷新、空邀请码提示和后台双层卡片。
-- [v1.7.3.3 测试版说明](v1.7.3.3.md) · [GitHub Pre-release 与下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.3.3)，管理员后台、本人房间过滤与邀请页反馈。保留简体中文、繁体中文和英文界面。
-- [v1.7.3.1 测试版说明](v1.7.3.1.md) · [GitHub Pre-release](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.3.1)，多语言界面及按账号保存的播放通知语言。
-- [v1.7.2.20 测试版说明](v1.7.2.20.md) · [GitHub 发布状态与下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.20)：重新同步按钮和管理员设置页文案。
-- [v1.7.2.19 测试版说明](v1.7.2.19.md) · [GitHub 发布状态与下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.19)：可选房间名称、随机四位编号与邀请复制反馈。
-- [v1.7.2.18 测试版说明](v1.7.2.18.md) · [GitHub 发布状态与下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.18) · [发布核验](../maintenance/v1.7.2.18-beta-publication.md)：卡片图与双人图标、普通账号角色读取及 V21 缓存更新。
-- [v1.7.2.17 测试版说明](v1.7.2.17.md) · [GitHub 发布状态与下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.17)：精简操作文案，区分结束与删除反馈。
-- [v1.7.2.16 测试版说明](v1.7.2.16.md) · [GitHub 发布状态与下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.16) · [发布状态核查](../maintenance/v1.7.2.16-beta-publication.md)：成功通知、创建表单与配置保存阶段结果反馈；保存异常由自动测试覆盖。
-- [v1.7.2.15 测试版说明](v1.7.2.15.md) · [GitHub 发布状态与下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.15)：页面文案与标题整理、列表刷新失败就近反馈；真实客户端继续日常观察。
-- [v1.7.2.14 测试版说明](v1.7.2.14.md) · [GitHub 发布状态与下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.14)：宿主通用确认框与过期操作保护。
-- [v1.7.2.13 测试版说明](v1.7.2.13.md) · [GitHub 发布状态与下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.13) · [发布状态核查](../maintenance/v1.7.2.13-beta-publication.md)：自动等待提示与提前继续后的自然对齐恢复；用户于 2026-11-11 宣布总体验收通过，并继续一周观察，逐项证据边界见[兼容性记录](../client-compatibility.md)。
-- [v1.7.2.12 测试版说明](v1.7.2.12.md)：换集提示合并、失效复核与通知开关的逐条生效边界。 · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.12)
-- [v1.7.2.11 测试版说明](v1.7.2.11.md)：停止来源的排队命令撤销与 Theater 换集能力兼容。 · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.11)
-- [v1.7.2.10 测试版说明](v1.7.2.10.md)：停止后晚到换集历史与控制资格分离。 · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.10)
-- [v1.7.2.9 测试版说明](v1.7.2.9.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.9)，停止播放代次与旧快照保护。
-- [v1.7.2.8 测试版说明](v1.7.2.8.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.8)，停止播放代次与旧快照保护。
-- [v1.7.2.7 测试版说明](v1.7.2.7.md) · [发布核验记录](../maintenance/v1.7.2.7-beta-publication.md)：换集暂停等待与停止后恢复确认。 · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.7)
-- [v1.7.2.6 测试版说明](v1.7.2.6.md) · [GitHub Pre-release 与下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.6) · [发布核验记录](../maintenance/v1.7.2.6-beta-publication.md)：创建表单显示明确成功与失败结果，列表刷新失败保留创建成功事实。
-- [v1.7.2.5 测试版说明](v1.7.2.5.md) · [GitHub Pre-release 与下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.5) · [发布核验记录](../maintenance/v1.7.2.5-beta-publication.md)：停止同步、提示发送和更新安装的边界保护，以及诊断提示与打包修正；真实服务器升级和双端播放验收尚待执行。
-- [v1.7.2.4 测试版说明](v1.7.2.4.md) · [GitHub Pre-release](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.4) · [发布核验记录](../maintenance/v1.7.2.4-beta-publication.md)：待生效更新版本保护与文档整理。
-- [v1.7.2.3 测试版说明](v1.7.2.3.md) · [GitHub Pre-release](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.3)：同步提示与快照保护改进。
-- [v1.7.2.2 测试版说明](v1.7.2.2.md) · [GitHub Pre-release](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.2)。
-- [v1.7.0.1](v1.7.0.1.md) 测试版说明 · [发布核验记录](../maintenance/v1.7.0.1-beta-publication.md)。 · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.0.1)
-- [v1.7.0.0 测试版说明](v1.7.0.0.md) · [GitHub Pre-release](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.0.0)：原生分页、视频信息与用户头像展示。
+- [v1.8.1.6](v1.8.1.6.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.6)：主控暂停时被控播放态入房先确认推进再定格暂停。
+- [v1.8.1.5](v1.8.1.5.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.5)：修复同账号多设备同影片来回切换，统一用户 ID 大小写比较。
+- [v1.8.1.4](v1.8.1.4.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.4)：修复同片重开和房间状态刷新，更新同步与控制提示。
+- [v1.8.1.3](v1.8.1.3.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.3)：改进同播加入、重开对齐与旧指令处理。
+- [v1.8.1.2](v1.8.1.2.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.2)：优化重新同步与诊断操作，移除内置 GitHub 更新。
+- [v1.8.0.5](v1.8.0.5.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.5)：改进多房间同步、命令计时、暂离暂停、结束房间与换集显示。
+- [v1.8.0.4](v1.8.0.4.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.4)：新增西班牙语和巴西葡萄牙语。
+- [v1.8.0.3](v1.8.0.3.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.3)：修复等待位置暂停、换片恢复漏报及俄语窄屏按钮溢出。
+- [v1.8.0.2](v1.8.0.2.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.2)：新增日语、韩语、俄语、法语和德语。
+- [v1.8.0.1](v1.8.0.1.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.0.1)：更新邀请与房间状态显示，修复缺失位置引起的错误跳转。
+- [v1.7.3.5](v1.7.3.5.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.3.5)：修复同步恢复后仍显示旧错误。
+- [v1.7.3.4](v1.7.3.4.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.3.4)：房间每秒自动刷新、空邀请码提示和后台双层卡片。
+- [v1.7.3.3](v1.7.3.3.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.3.3)：管理员后台、本人房间过滤与邀请页反馈。
+- [v1.7.3.1](v1.7.3.1.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.3.1)：多语言界面及按账号保存的播放通知语言。
+- [v1.7.2.20](v1.7.2.20.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.20)：重新同步按钮和管理员设置页文案。
+- [v1.7.2.19](v1.7.2.19.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.19)：可选房间名称、随机四位编号与邀请复制反馈。
+- [v1.7.2.18](v1.7.2.18.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.18)：卡片图与双人图标、普通账号角色读取及缓存键更新。
+- [v1.7.2.17](v1.7.2.17.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.17)：精简操作文案，区分结束与删除反馈。
+- [v1.7.2.16](v1.7.2.16.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.16)：成功通知、创建表单与配置保存阶段结果反馈。
+- [v1.7.2.15](v1.7.2.15.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.15)：页面文案与标题整理、列表刷新失败就近反馈。
+- [v1.7.2.14](v1.7.2.14.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.14)：宿主通用确认框与过期操作保护。
+- [v1.7.2.13](v1.7.2.13.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.13)：自动等待提示与提前继续后的自然对齐恢复。
+- [v1.7.2.12](v1.7.2.12.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.12)：换集提示合并、失效复核与通知开关逐条生效边界。
+- [v1.7.2.11](v1.7.2.11.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.11)：停止来源的排队命令撤销与 Theater 换集能力兼容。
+- [v1.7.2.10](v1.7.2.10.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.10)：停止后晚到换集历史与控制资格分离。
+- [v1.7.2.9](v1.7.2.9.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.9)：停止播放代次与旧快照保护。
+- [v1.7.2.8](v1.7.2.8.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.8)：停止播放代次与旧快照保护。
+- [v1.7.2.7](v1.7.2.7.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.7)：换集暂停等待与停止后恢复确认。
+- [v1.7.2.6](v1.7.2.6.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.6)：创建表单成功/失败与列表刷新结果隔离。
+- [v1.7.2.5](v1.7.2.5.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.5)：停止同步、提示发送和更新安装边界保护。
+- [v1.7.2.4](v1.7.2.4.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.4)：待生效更新版本保护与文档整理。
+- [v1.7.2.3](v1.7.2.3.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.3)：同步提示与快照保护改进。
+- [v1.7.2.2](v1.7.2.2.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.2.2)
+- [v1.7.0.1](v1.7.0.1.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.0.1)
+- [v1.7.0.0](v1.7.0.0.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.7.0.0)：原生分页、视频信息与用户头像展示。
 - [v1.6.0.5](v1.6.0.5.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.6.0.5)
 - [v1.6.0.4](v1.6.0.4.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.6.0.4)
 - [v1.6.0.3](v1.6.0.3.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.6.0.3)
@@ -89,6 +86,7 @@
 - [v1.4.2.2](v1.4.2.2.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.4.2.2)
 - [v1.4.2.1](v1.4.2.1.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.4.2.1)
 - [v1.3.0.6](v1.3.0.6.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.3.0.6)
+- [v1.3.0.5](v1.3.0.5.md)、[v1.3.0.4](v1.3.0.4.md)、[v1.3.0.3](v1.3.0.3.md)
 - [v1.3.0.2](v1.3.0.2.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.3.0.2)
 - [v1.3.0.1](v1.3.0.1.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.3.0.1)
 - [v1.2.0.16](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.2.0.16)
@@ -96,36 +94,23 @@
 - [v1.2.0.13](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.2.0.13)
 - [v1.2.0.9](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.2.0.9)
 
-## 测试候选记录
+## 未公开发布记录
 
-- [v1.7.2.1](v1.7.2.1.md)、[v1.7.2.0](v1.7.2.0.md)：测试候选记录，并非公开 GitHub Release。
+- [v1.7.2.1](v1.7.2.1.md)、[v1.7.2.0](v1.7.2.0.md)、[v1.5.0.4](v1.5.0.4.md)：测试候选或发布尝试记录，非公开 GitHub Release。
 
-## 发布通道
+## 发布说明约定
 
-- `main` 对应 stable，`beta` 对应 prerelease；维护者可手动运行发布 workflow，或通过[经审核的发布请求](../release-requests.md)按通道发布。
-- 新 tag 使用四段数字格式，例如 `v1.6.1.0`；不得添加 `-beta` 或 `-rc` 后缀。
-- 插件默认使用 `stable`；管理员可在配置页选择 `beta`，更新任务按所选通道获取并安装。
-- 静态测试、自动安装和维护者检查不等于真实客户端验收；Release Notes 只描述已有证据。
-
-新 Release 标题使用 `<tag> 正式版`（stable）或 `<tag> 测试版`（beta），tag 与后缀之间为一个半角空格；旧审核请求的重试沿用原始标题。
-
-发版时同步更新中英文 README、相应通道的当前版本和历史索引，具体见[发布检查](../versioning.md#发布检查)。每个新建的 stable 或 beta tag 必须对应一个 `docs/releases/v<version>.md` 文件。正文使用简体中文，面向普通用户说明用户可见变化、配置兼容性和升级注意事项，不包含内部协作过程、敏感信息或未经验证的夸大描述。历史公开 Release 若仓库没有对应本地文件，索引直接链接其 GitHub Release 页面；这不改变新版本 Release Notes 门禁。
-
-## 模板
+- 通道、版本号与发版同步检查统一以 [`docs/versioning.md`](../versioning.md) 为准。每个新建的 stable 或 beta tag 均须包含对应的中文 `docs/releases/v<version>.md`（UTF-8 无 BOM），面向普通用户说明可见变化、配置兼容与升级注意，并同步更新中英文 README 及本页当前版本入口。
+- 新 Release 标题格式为 `<tag> 正式版`（stable）或 `<tag> 测试版`（beta）。
 
 ```markdown
 # Watch Together vX.Y.Z.W
 
-## 新增与改进
+## 本次更新
 
 - 面向用户的变化。
 
-## 配置与兼容性
+## 安装和更新
 
-- 配置默认值、热更新和兼容性说明。
-
-## 升级注意
-
-- 重启、回滚或人工验收要求。
+- 安装、配置兼容性与升级说明。
 ```
-
