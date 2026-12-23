@@ -12,7 +12,6 @@ namespace Emby.Plugins.WatchTogether
     /// </summary>
     public static class SessionSelector
     {
-        public const double StaleActivityGapSeconds = 5 * 60;
         public const double StaleSessionTimeoutSeconds = 60;
         public const double PerUserActivityGapSeconds = 15;
 

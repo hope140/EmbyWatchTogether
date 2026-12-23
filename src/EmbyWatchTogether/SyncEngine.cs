@@ -409,12 +409,14 @@ namespace Emby.Plugins.WatchTogether
                 return Result(room, runtime, eligible: false);
             }
 
+            var eligibility = RoomEligibility.Evaluate(snapshots);
+            bool eligible = eligibility.IsEligible;
             // LastActivity is not a playback sequence. Reject only
             // provably older snapshots for the exact bound identity;
             // equal/newer timestamps must retain real user controls.
             if (runtime.State == RoomState.Watching && runtime.Pending.Count == 0 &&
                 snapshots.Count == room.JoinedParticipantUserIds.Count &&
-                RoomEligibility.IsPairEligible(snapshots) &&
+                eligible &&
                 snapshots.All(pair => pair.Value != null && pair.Value.Online &&
                     runtime.Previous.TryGetValue(pair.Key, out var bound) && bound != null &&
                     HasSameIdentity(bound.SessionId, bound.ItemId, pair.Value)) &&
@@ -426,12 +428,10 @@ namespace Emby.Plugins.WatchTogether
             {
                 runtime.RecordDiagnosticEvent("snapshot_ignored", null, null,
                     "older_activity", null, null, now);
-                return Result(room, runtime, RoomEligibility.IsPairEligible(snapshots));
+                return Result(room, runtime, eligible);
             }
             runtime.CommandSnapshots = snapshots;
             runtime.RecordDiagnosticSnapshots(snapshots, now);
-            var eligibility = RoomEligibility.Evaluate(snapshots);
-            bool eligible = eligibility.IsEligible;
             LogMultipleSessionDiagnostics(runtime, room, selection, eligibility, now);
             LogEligibilityFailureIfChanged(
                 runtime,
@@ -759,8 +759,12 @@ namespace Emby.Plugins.WatchTogether
                     // and a peer still starting from the beginning. Normal controls,
                     // a manual resync, and recovery paths keep their old timing.
                     var primary = snapshots[room.PrimaryUserId];
-                    var follower = snapshots.Values.FirstOrDefault(s =>
-                        !string.Equals(s.UserId, room.PrimaryUserId, StringComparison.OrdinalIgnoreCase));
+                    string followerUserId = room.GetOtherJoinedUserId(room.PrimaryUserId);
+                    SessionSnapshot follower = null;
+                    if (!string.IsNullOrEmpty(followerUserId))
+                    {
+                        snapshots.TryGetValue(followerUserId, out follower);
+                    }
                     if (!automaticRetry && primary.IsPaused && follower != null &&
                         follower.HasPosition && !follower.IsPaused &&
                         follower.PositionTicks <= SyncConstants.TicksPerSecond / 4)
@@ -1179,8 +1183,7 @@ namespace Emby.Plugins.WatchTogether
                 // A Stop/Start can finish between polls. The historical primary
                 // observation is evidence, but the follower must still be the
                 // original live playback, just as in the delayed candidate path.
-                string participantId = room.JoinedParticipantUserIds.FirstOrDefault(
-                    id => !string.Equals(id, room.PrimaryUserId, StringComparison.OrdinalIgnoreCase));
+                string participantId = room.GetOtherJoinedUserId(room.PrimaryUserId);
                 if (string.IsNullOrEmpty(participantId) ||
                     !runtime.Previous.TryGetValue(participantId, out var previousParticipant) ||
                     previousParticipant == null || !previousParticipant.Online ||
@@ -1285,8 +1288,7 @@ namespace Emby.Plugins.WatchTogether
                 return false;
             }
 
-            string participantUserId = room.JoinedParticipantUserIds.FirstOrDefault(
-                userId => !string.Equals(userId, room.PrimaryUserId, StringComparison.OrdinalIgnoreCase));
+            string participantUserId = room.GetOtherJoinedUserId(room.PrimaryUserId);
             if (!string.Equals(candidate.PrimaryUserId, room.PrimaryUserId, StringComparison.OrdinalIgnoreCase) ||
                 !string.Equals(candidate.ParticipantUserId, participantUserId, StringComparison.OrdinalIgnoreCase))
             {
@@ -1389,17 +1391,16 @@ namespace Emby.Plugins.WatchTogether
             return snapshot != null && snapshot.Online && !snapshot.Stopped &&
                 HasCompatiblePlaybackCommands(snapshot.Capabilities) &&
                 snapshot.RunTimeTicks > 0 &&
-                Math.Abs(snapshot.PlaybackRate - 1.0) <= SyncConstants.PlaybackRateTolerance;
+                snapshot.HasNormalPlaybackRate;
         }
 
         private static bool CanRetainPrimaryTransitionParticipant(
             SessionSnapshot snapshot, string userId, string sessionId, string sourceItemId, long runtimeTicks)
         {
             return HasEffectivePlaybackControl(snapshot) &&
-                !string.IsNullOrEmpty(sessionId) && !string.IsNullOrEmpty(sourceItemId) &&
                 string.Equals(snapshot.UserId, userId, StringComparison.OrdinalIgnoreCase) &&
-                HasSameIdentity(sessionId, sourceItemId, snapshot) && runtimeTicks > 0 &&
-                Math.Abs(snapshot.RunTimeTicks - runtimeTicks) <= SyncConstants.MaxRuntimeDifferenceTicks;
+                HasSameIdentity(sessionId, sourceItemId, snapshot) &&
+                snapshot.HasCompatibleRuntimeWith(runtimeTicks);
         }
 
         private bool TryProcessTransientSessionRecovery(
@@ -1657,7 +1658,7 @@ namespace Emby.Plugins.WatchTogether
                     !current.Online ||
                     current.Stopped ||
                     current.RunTimeTicks <= 0 ||
-                    Math.Abs(current.PlaybackRate - 1.0) > SyncConstants.PlaybackRateTolerance)
+                    !current.HasNormalPlaybackRate)
                 {
                     return false;
                 }
@@ -1705,8 +1706,7 @@ namespace Emby.Plugins.WatchTogether
                 return true;
             }
 
-            string participantUserId = room.JoinedParticipantUserIds?.FirstOrDefault(
-                userId => !string.Equals(userId, room.PrimaryUserId, StringComparison.OrdinalIgnoreCase));
+            string participantUserId = room.GetOtherJoinedUserId(room.PrimaryUserId);
             if (string.IsNullOrEmpty(participantUserId))
             {
                 FailParticipantResync(runtime, room, ParticipantResyncUnavailableError, now);
@@ -1779,8 +1779,7 @@ namespace Emby.Plugins.WatchTogether
                     return false;
                 }
 
-                string participantUserId = room.JoinedParticipantUserIds.FirstOrDefault(
-                    userId => !string.Equals(userId, room.PrimaryUserId, StringComparison.OrdinalIgnoreCase));
+                string participantUserId = room.GetOtherJoinedUserId(room.PrimaryUserId);
                 if (string.IsNullOrEmpty(participantUserId))
                 {
                     FailMediaHandoff(runtime, room, MediaHandoffInvalidError, now);
@@ -1943,7 +1942,7 @@ namespace Emby.Plugins.WatchTogether
 
             if (handoff.PrimaryHold != null &&
                 (!HasCompatiblePlaybackCommands(participantSnapshot.Capabilities) ||
-                 !(Math.Abs(participantSnapshot.PlaybackRate - 1.0) <= SyncConstants.PlaybackRateTolerance)))
+                 !participantSnapshot.HasNormalPlaybackRate))
             {
                 FailMediaHandoff(runtime, room, MediaHandoffInvalidError, now);
                 return true;
@@ -2123,7 +2122,7 @@ namespace Emby.Plugins.WatchTogether
             }
             if (!HasCompatiblePlaybackCommands(primary.Capabilities) ||
                 !primary.SupportsRemoteControl || !primary.Online || primary.Stopped ||
-                !(Math.Abs(primary.PlaybackRate - 1.0) <= SyncConstants.PlaybackRateTolerance))
+                !primary.HasNormalPlaybackRate)
             {
                 FailMediaHandoff(runtime, room, MediaHandoffInvalidError, now);
                 return false;
@@ -2226,7 +2225,7 @@ namespace Emby.Plugins.WatchTogether
 
         private void QueueHandoffHoldNotice(RoomRuntime runtime, Room room, MediaHandoffState handoff, SessionSnapshot primary)
         {
-            if (!_notifyOnSyncActions || _messageIssuer == null) return;
+            if (!GetOptionsSnapshot().NotifyOnSyncActions || _messageIssuer == null) return;
             var hold = handoff.PrimaryHold;
             QueueNotificationCore(room, primary.UserId, primary, "一起观看",
                 "正在等待另一端载入，准备好后会自动继续", false,
@@ -2377,8 +2376,7 @@ namespace Emby.Plugins.WatchTogether
                 now,
                 room.PrimaryUserId,
                 primary.SessionId,
-                room.JoinedParticipantUserIds.First(
-                    userId => !string.Equals(userId, room.PrimaryUserId, StringComparison.OrdinalIgnoreCase)),
+                room.GetOtherJoinedUserId(room.PrimaryUserId),
                 participant?.SessionId);
             handoff.IsParticipantResync = isParticipantResync;
             if (!isParticipantResync &&
@@ -2542,8 +2540,7 @@ namespace Emby.Plugins.WatchTogether
                 return;
             }
 
-            string participantUserId = room.JoinedParticipantUserIds.FirstOrDefault(
-                userId => !string.Equals(userId, room.PrimaryUserId, StringComparison.OrdinalIgnoreCase));
+            string participantUserId = room.GetOtherJoinedUserId(room.PrimaryUserId);
             if (string.IsNullOrEmpty(participantUserId) ||
                 !snapshots.TryGetValue(participantUserId, out var currentParticipant) ||
                 !runtime.Previous.TryGetValue(participantUserId, out var previousParticipant) ||
@@ -2645,7 +2642,7 @@ namespace Emby.Plugins.WatchTogether
             IReadOnlyDictionary<string, SessionSnapshot> snapshots,
             DateTimeOffset now)
         {
-            if (!_notifyOnSyncActions || _messageIssuer == null || room == null || snapshots == null)
+            if (!GetOptionsSnapshot().NotifyOnSyncActions || _messageIssuer == null || room == null || snapshots == null)
             {
                 return;
             }
@@ -2685,7 +2682,7 @@ namespace Emby.Plugins.WatchTogether
             RoomState? expectedState = null,
             Func<RoomRuntime, IReadOnlyDictionary<string, SessionSnapshot>, bool> isCurrent = null)
         {
-            if (!_notifyOnSyncActions || _messageIssuer == null || room == null || snapshots == null)
+            if (!GetOptionsSnapshot().NotifyOnSyncActions || _messageIssuer == null || room == null || snapshots == null)
             {
                 return;
             }
@@ -2810,10 +2807,7 @@ namespace Emby.Plugins.WatchTogether
                 return distanceToNaturalInterval >= seekDetectionThresholdTicks;
             }
 
-            double expectedPosition = previous.IsPaused
-                ? previous.PositionTicks
-                : previous.PositionTicks +
-                  elapsedSeconds * previous.PlaybackRate * SessionSnapshot.TicksPerSecond;
+            double expectedPosition = previous.ProjectPositionTicks(elapsedSeconds);
             double difference = Math.Abs(current.PositionTicks - expectedPosition);
             return difference >= seekDetectionThresholdTicks;
         }
@@ -3072,11 +3066,7 @@ namespace Emby.Plugins.WatchTogether
             string itemId,
             SessionSnapshot snapshot)
         {
-            return snapshot != null &&
-                !string.IsNullOrEmpty(sessionId) &&
-                !string.IsNullOrEmpty(itemId) &&
-                string.Equals(sessionId, snapshot.SessionId, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(itemId, snapshot.ItemId, StringComparison.OrdinalIgnoreCase);
+            return snapshot != null && snapshot.HasSameIdentity(sessionId, itemId);
         }
 
         private static bool IsCurrentCommandIdentity(
@@ -3553,8 +3543,7 @@ namespace Emby.Plugins.WatchTogether
             }
             if (room == null || snapshot == null || !snapshot.Online ||
                 string.IsNullOrEmpty(itemId) ||
-                !string.Equals(snapshot.UserId, room.JoinedParticipantUserIds.FirstOrDefault(
-                    userId => !string.Equals(userId, room.PrimaryUserId, StringComparison.OrdinalIgnoreCase)),
+                !string.Equals(snapshot.UserId, room.GetOtherJoinedUserId(room.PrimaryUserId),
                     StringComparison.OrdinalIgnoreCase))
             {
                 error = "invalid_argument";
@@ -3949,8 +3938,6 @@ namespace Emby.Plugins.WatchTogether
 
             _logger?.Info(
                 $"Room {room.Id}: issue {command} to {userId} (position {FormatPosition(positionTicks)}s)");
-            runtime.RecordDiagnosticAction(
-                "command_issued", userId, command, "pending", positionTicks, null, issuedAt);
             runtime.RecordDiagnosticEvent(
                 "command_issued", userId, command, "pending", positionTicks, null, issuedAt);
             return true;
@@ -4088,11 +4075,7 @@ namespace Emby.Plugins.WatchTogether
             }
 
             double elapsedSeconds = Math.Max(0, (now - runtime.PreviousAtUtc.GetValueOrDefault()).TotalSeconds);
-            double expectedPosition = previous.PositionTicks;
-            if (!previous.IsPaused)
-            {
-                expectedPosition += elapsedSeconds * previous.PlaybackRate * SessionSnapshot.TicksPerSecond;
-            }
+            double expectedPosition = previous.ProjectPositionTicks(elapsedSeconds);
 
             if (Math.Abs(anchor.PositionTicks - expectedPosition) <
                 GetSeekDetectionThresholdTicks(runtime, barrier.AnchorUserId))
@@ -4194,11 +4177,7 @@ namespace Emby.Plugins.WatchTogether
 
             long threshold = GetSeekDetectionThresholdTicks(runtime, barrier.AnchorUserId);
             double elapsedSeconds = Math.Max(0, (now - runtime.PreviousAtUtc.GetValueOrDefault()).TotalSeconds);
-            double expectedPosition = previous.PositionTicks;
-            if (!previous.IsPaused)
-            {
-                expectedPosition += elapsedSeconds * previous.PlaybackRate * SessionSnapshot.TicksPerSecond;
-            }
+            double expectedPosition = previous.ProjectPositionTicks(elapsedSeconds);
 
             return Math.Abs(anchor.PositionTicks - expectedPosition) >= threshold;
         }
@@ -4208,13 +4187,7 @@ namespace Emby.Plugins.WatchTogether
             IReadOnlyDictionary<string, SessionSnapshot> snapshots,
             DateTimeOffset now)
         {
-            runtime.Previous.Clear();
-            foreach (var pair in snapshots)
-            {
-                runtime.Previous[pair.Key] = pair.Value;
-            }
-
-            runtime.PreviousAtUtc = now;
+            runtime.RecordPreviousSnapshots(snapshots, now);
         }
 
         private void StartBarrier(
@@ -4412,7 +4385,7 @@ namespace Emby.Plugins.WatchTogether
                         return;
                     }
 
-                    var follower = members.First(u => !string.Equals(u, barrier.AnchorUserId, StringComparison.OrdinalIgnoreCase));
+                    var follower = room.GetOtherJoinedUserId(barrier.AnchorUserId);
                     var anchor = snapshots[barrier.AnchorUserId];
                     long target = barrier.PrimaryPositionTicks;
                     bool anyUnpaused = snapshots.Values.Any(snapshot => !snapshot.IsPaused);
@@ -4496,17 +4469,6 @@ namespace Emby.Plugins.WatchTogether
                     if (anyUnpaused)
                     {
                         return;
-                    }
-
-                    if (anchorReached && targetReached && runtime.Pending.Count == 0)
-                    {
-                        ClearAnchorPositionCandidate(barrier);
-                        barrier.Stage = BarrierStage.Restore;
-                        barrier.StartedAtUtc = now;
-                        runtime.RecordDiagnosticEvent(
-                            "barrier_stage_changed", barrier.AnchorUserId, null, "changed",
-                            barrier.PrimaryPositionTicks, null, now);
-                        goto case BarrierStage.Restore;
                     }
 
                     if (barrier.SeekRetryAtUtc.HasValue)
@@ -4655,12 +4617,9 @@ namespace Emby.Plugins.WatchTogether
                 StringComparer.OrdinalIgnoreCase);
 
             bool itemMismatch = onlinePlaying.Select(p => p.Value.ItemId).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1;
-            bool ratesOk = onlinePlaying.All(p =>
-                Math.Abs(p.Value.PlaybackRate - 1.0) <= SyncConstants.PlaybackRateTolerance);
-            var runtimes = onlinePlaying.Select(p => p.Value.RunTimeTicks).ToList();
-            bool runtimeOk = runtimes.Count == 2 &&
-                runtimes.All(r => r > 0) &&
-                Math.Abs(runtimes[0] - runtimes[1]) <= SyncConstants.MaxRuntimeDifferenceTicks;
+            bool ratesOk = onlinePlaying.All(p => p.Value.HasNormalPlaybackRate);
+            bool runtimeOk = onlinePlaying.Count == 2 &&
+                onlinePlaying[0].Value.HasCompatibleRuntimeWith(onlinePlaying[1].Value.RunTimeTicks);
             bool unambiguousItemChange = itemMismatch && ratesOk && runtimeOk;
 
             var counterparts = onlinePlaying.Where(p => !changed.Contains(p.Key)).ToList();
@@ -4758,13 +4717,7 @@ namespace Emby.Plugins.WatchTogether
             runtime.WaitingPauseRetries.Clear();
             runtime.Suppressed.Clear();
             runtime.PauseAlign.Clear();
-            runtime.Previous.Clear();
-            foreach (var pair in snapshots)
-            {
-                runtime.Previous[pair.Key] = pair.Value;
-            }
-
-            runtime.PreviousAtUtc = now;
+            runtime.RecordPreviousSnapshots(snapshots, now);
             runtime.SyncItemId = barrier.ItemId;
             runtime.RecordDiagnosticEvent(
                 "entered_watching", null, null, "entered", barrier.PrimaryPositionTicks, null, now);
@@ -4891,7 +4844,7 @@ namespace Emby.Plugins.WatchTogether
                     !string.Equals(current.ItemId, runtime.SyncItemId, StringComparison.OrdinalIgnoreCase) ||
                     !HasSameIdentity(previous.SessionId, previous.ItemId, current) ||
                     current.Capabilities?.SupportsRemoteControl != true ||
-                    Math.Abs(current.PlaybackRate - 1.0) > SyncConstants.PlaybackRateTolerance ||
+                    !current.HasNormalPlaybackRate ||
                     current.RunTimeTicks <= 0)
                 {
                     return false;
@@ -4939,13 +4892,7 @@ namespace Emby.Plugins.WatchTogether
             var previous = runtime.Previous;
             if (runtime.PreviousAtUtc == null || previous.Count == 0)
             {
-                runtime.Previous.Clear();
-                foreach (var pair in snapshots)
-                {
-                    runtime.Previous[pair.Key] = pair.Value;
-                }
-
-                runtime.PreviousAtUtc = now;
+                runtime.RecordPreviousSnapshots(snapshots, now);
                 return;
             }
 
@@ -5072,7 +5019,8 @@ namespace Emby.Plugins.WatchTogether
 
             if (seekChanges.Count > 0)
             {
-                var winner = seekChanges.FirstOrDefault(c => c.userId == primary);
+                var winner = seekChanges.FirstOrDefault(
+                    c => string.Equals(c.userId, primary, StringComparison.OrdinalIgnoreCase));
                 if (winner.userId == null)
                 {
                     winner = seekChanges[0];
@@ -5093,7 +5041,8 @@ namespace Emby.Plugins.WatchTogether
             }
             else if (pauseChanges.Count > 0)
             {
-                var winner = pauseChanges.FirstOrDefault(c => c.userId == primary);
+                var winner = pauseChanges.FirstOrDefault(
+                    c => string.Equals(c.userId, primary, StringComparison.OrdinalIgnoreCase));
                 if (winner.userId == null)
                 {
                     winner = pauseChanges[0];
@@ -5120,7 +5069,7 @@ namespace Emby.Plugins.WatchTogether
                     snapshots.TryGetValue(winner.userId, out var winnerSnapshot);
                     foreach (var user in members)
                     {
-                        if (user != winner.userId &&
+                        if (!string.Equals(user, winner.userId, StringComparison.OrdinalIgnoreCase) &&
                             !runtime.PauseAlign.ContainsKey(user) &&
                             snapshots.TryGetValue(user, out var followerSnapshot) &&
                             followerSnapshot != null &&
@@ -5150,7 +5099,8 @@ namespace Emby.Plugins.WatchTogether
                 string issueFailure = null;
                 foreach (var user in members)
                 {
-                    if (user != winner.userId && snapshots.TryGetValue(user, out var snapshot) && snapshot != null)
+                    if (!string.Equals(user, winner.userId, StringComparison.OrdinalIgnoreCase) &&
+                        snapshots.TryGetValue(user, out var snapshot) && snapshot != null)
                     {
                         if (!Issue(runtime, room, user, snapshot, command, null, now, out var failure))
                         {
@@ -5187,13 +5137,7 @@ namespace Emby.Plugins.WatchTogether
 
             AlignPausedPeers(runtime, room, snapshots, now);
 
-            runtime.Previous.Clear();
-            foreach (var pair in snapshots)
-            {
-                runtime.Previous[pair.Key] = pair.Value;
-            }
-
-            runtime.PreviousAtUtc = now;
+            runtime.RecordPreviousSnapshots(snapshots, now);
         }
 
         private bool TryObserveDriftAndMaybeRepair(
@@ -5221,8 +5165,7 @@ namespace Emby.Plugins.WatchTogether
             }
 
             string primaryUserId = room.PrimaryUserId;
-            string participantUserId = room.JoinedParticipantUserIds.FirstOrDefault(
-                userId => !string.Equals(userId, primaryUserId, StringComparison.OrdinalIgnoreCase));
+            string participantUserId = room.GetOtherJoinedUserId(primaryUserId);
             if (string.IsNullOrEmpty(participantUserId) ||
                 !snapshots.TryGetValue(primaryUserId, out var primary) ||
                 !snapshots.TryGetValue(participantUserId, out var participant) ||
@@ -5234,8 +5177,8 @@ namespace Emby.Plugins.WatchTogether
                 participant.Stopped ||
                 primary.IsPaused ||
                 participant.IsPaused ||
-                Math.Abs(primary.PlaybackRate - 1.0) > SyncConstants.PlaybackRateTolerance ||
-                Math.Abs(participant.PlaybackRate - 1.0) > SyncConstants.PlaybackRateTolerance ||
+                !primary.HasNormalPlaybackRate ||
+                !participant.HasNormalPlaybackRate ||
                 !string.Equals(primary.ItemId, participant.ItemId, StringComparison.OrdinalIgnoreCase) ||
                 !primary.HasPosition ||
                 !participant.HasPosition ||

@@ -132,5 +132,14 @@ namespace Emby.Plugins.WatchTogether.Tests
                     property.Name.IndexOf("GitHub", StringComparison.OrdinalIgnoreCase) >= 0);
         }
 
+        [Fact]
+        public void UnusedLegacySettings_AreNotPartOfPluginConfiguration()
+        {
+            var properties = typeof(PluginConfiguration).GetProperties();
+
+            Assert.DoesNotContain(properties, p => p.Name is "Enabled" or "MaxRuntimeDifferenceSeconds"
+                or "SeekToleranceSeconds" or "BarrierSeekTimeoutSeconds" or "StaleSessionTimeoutSeconds");
+        }
+
     }
 }

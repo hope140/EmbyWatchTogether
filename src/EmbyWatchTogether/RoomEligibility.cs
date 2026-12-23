@@ -75,18 +75,12 @@ namespace Emby.Plugins.WatchTogether
                 return Failure(RoomEligibilityFailureReason.EmptyOrDifferentItem);
             }
 
-            if (values.Any(v => v.RunTimeTicks <= 0))
+            if (!values[0].HasCompatibleRuntimeWith(values[1].RunTimeTicks))
             {
                 return Failure(RoomEligibilityFailureReason.InvalidOrDifferentRuntime);
             }
 
-            if (Math.Abs(values[0].RunTimeTicks - values[1].RunTimeTicks) > SyncConstants.MaxRuntimeDifferenceTicks)
-            {
-                return Failure(RoomEligibilityFailureReason.InvalidOrDifferentRuntime);
-            }
-
-            if (!values.All(v =>
-                Math.Abs(v.PlaybackRate - 1.0) <= SyncConstants.PlaybackRateTolerance))
+            if (!values.All(v => v.HasNormalPlaybackRate))
             {
                 return Failure(RoomEligibilityFailureReason.PlaybackRateNotOne);
             }

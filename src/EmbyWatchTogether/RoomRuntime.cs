@@ -73,12 +73,14 @@ namespace Emby.Plugins.WatchTogether
 
         internal string LastMultipleSessionDiagnosticSignature { get; set; }
 
-        public Dictionary<string, PendingCommand> Pending { get; } = new Dictionary<string, PendingCommand>();
+        public Dictionary<string, PendingCommand> Pending { get; } =
+            new Dictionary<string, PendingCommand>(StringComparer.OrdinalIgnoreCase);
 
         public Dictionary<string, WaitingPauseRetryState> WaitingPauseRetries { get; } =
             new Dictionary<string, WaitingPauseRetryState>(StringComparer.OrdinalIgnoreCase);
 
-        public Dictionary<string, SuppressedCommand> Suppressed { get; } = new Dictionary<string, SuppressedCommand>();
+        public Dictionary<string, SuppressedCommand> Suppressed { get; } =
+            new Dictionary<string, SuppressedCommand>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
         /// Rolling exponential moving average (seconds) of the time between a
@@ -104,9 +106,26 @@ namespace Emby.Plugins.WatchTogether
         public Dictionary<string, DateTimeOffset> LastSeekAtUtc { get; } =
             new Dictionary<string, DateTimeOffset>(StringComparer.OrdinalIgnoreCase);
 
-        public Dictionary<string, SessionSnapshot> Previous { get; } = new Dictionary<string, SessionSnapshot>();
+        public Dictionary<string, SessionSnapshot> Previous { get; } =
+            new Dictionary<string, SessionSnapshot>(StringComparer.OrdinalIgnoreCase);
 
         public DateTimeOffset? PreviousAtUtc { get; set; }
+
+        internal void RecordPreviousSnapshots(
+            IReadOnlyDictionary<string, SessionSnapshot> snapshots,
+            DateTimeOffset now)
+        {
+            Previous.Clear();
+            if (snapshots != null)
+            {
+                foreach (var pair in snapshots)
+                {
+                    Previous[pair.Key] = pair.Value;
+                }
+            }
+
+            PreviousAtUtc = now;
+        }
 
         // Transient in-memory grace period for a Watching room whose raw
         // remote-control flag briefly drops while effective capability evidence
@@ -134,8 +153,6 @@ namespace Emby.Plugins.WatchTogether
         public DateTimeOffset? MissingSessionSinceUtc { get; set; }
 
         internal PrimaryItemTransitionCandidate PrimaryItemTransitionCandidate { get; private set; }
-
-        public int DriftRounds { get; set; }
 
         public double? CurrentDriftSeconds { get; internal set; }
 
@@ -342,7 +359,6 @@ namespace Emby.Plugins.WatchTogether
             Previous.Clear();
             PreviousAtUtc = null;
             MissingSessionSinceUtc = null;
-            DriftRounds = 0;
             SyncItemId = null;
             BarrierRetryAtUtc = null;
             Handoff = null;
@@ -408,10 +424,6 @@ namespace Emby.Plugins.WatchTogether
             {
                 Previous.Clear();
                 PreviousAtUtc = null;
-            }
-            DriftRounds = 0;
-            if (!preserveStopIdentity)
-            {
                 SyncItemId = null;
             }
             BarrierRetryAtUtc = null;

@@ -101,6 +101,24 @@ namespace Emby.Plugins.WatchTogether
 
         public double PositionSeconds => PositionTicks / (double)TicksPerSecond;
 
+        internal bool HasNormalPlaybackRate =>
+            Math.Abs(PlaybackRate - 1.0) <= SyncConstants.PlaybackRateTolerance;
+
+        internal bool HasCompatibleRuntimeWith(long otherRunTimeTicks) =>
+            RunTimeTicks > 0 && otherRunTimeTicks > 0 &&
+            Math.Abs(RunTimeTicks - otherRunTimeTicks) <= SyncConstants.MaxRuntimeDifferenceTicks;
+
+        internal bool HasSameIdentity(string sessionId, string itemId) =>
+            !string.IsNullOrEmpty(sessionId) &&
+            !string.IsNullOrEmpty(itemId) &&
+            string.Equals(SessionId, sessionId, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(ItemId, itemId, StringComparison.OrdinalIgnoreCase);
+
+        internal double ProjectPositionTicks(double elapsedSeconds) =>
+            IsPaused
+                ? PositionTicks
+                : PositionTicks + elapsedSeconds * PlaybackRate * TicksPerSecond;
+
         public static SessionSnapshot FromSessionInfo(SessionInfo session, string userId = null)
             => FromSessionInfo(session, userId, null);
 

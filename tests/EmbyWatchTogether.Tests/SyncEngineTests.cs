@@ -585,7 +585,6 @@ namespace Emby.Plugins.WatchTogether.Tests
                     runtime.LastSeekAtUtc["u1"] = _clock.Now;
                     runtime.Previous["u1"] = Snapshot("old", "u1", false, 0);
                     runtime.SyncItemId = "old-item";
-                    runtime.DriftRounds = 4;
                     runtime.State = RoomState.Barrier;
                 }
                 provider.Throw = true;
@@ -605,7 +604,6 @@ namespace Emby.Plugins.WatchTogether.Tests
                     Assert.Empty(runtime.PauseAlign);
                     Assert.Empty(runtime.Previous);
                     Assert.Null(runtime.SyncItemId);
-                    Assert.Equal(0, runtime.DriftRounds);
                 }
             }
             finally { engine.Dispose(); }
@@ -2573,6 +2571,48 @@ namespace Emby.Plugins.WatchTogether.Tests
             Assert.Empty(_issuer.Issued);
             Assert.DoesNotContain(warnings, warning => warning.Contains("reason=EmptyOrDifferentItem"));
             Assert.Contains(warnings, warning => warning.Contains("disposition=previous-selection-filtered"));
+        }
+
+        [Fact]
+        public void WatchingTick_CaseInsensitiveUserIdMatchesRuntimeDictionaries()
+        {
+            var room = _rooms.CreateRoom(
+                "server-1", "http://emby", "case-room", "admin-1",
+                new[] { "UserA", "UserB" }, "UserA", _clock.Now);
+            var engine = CreateEngine();
+
+            SetCandidates(
+                Snapshot("s1", "usera", paused: false, position: 50 * SessionSnapshot.TicksPerSecond),
+                Snapshot("s2", "userb", paused: false, position: 50 * SessionSnapshot.TicksPerSecond));
+            engine.PollOnce(_clock.Now);
+            _clock.Advance(1);
+            SetCandidates(
+                Snapshot("s1", "usera", paused: true, position: 50 * SessionSnapshot.TicksPerSecond),
+                Snapshot("s2", "userb", paused: true, position: 50 * SessionSnapshot.TicksPerSecond));
+            engine.PollOnce(_clock.Now);
+            _clock.Advance(1);
+            SetCandidates(
+                Snapshot("s1", "usera", paused: false, position: 50 * SessionSnapshot.TicksPerSecond),
+                Snapshot("s2", "userb", paused: false, position: 50 * SessionSnapshot.TicksPerSecond));
+            var watching = engine.PollOnce(_clock.Now).Single();
+            Assert.Equal(RoomState.Watching, watching.State);
+
+            var runtime = _rooms.GetRuntime(room.Id);
+            Assert.True(runtime.Previous.ContainsKey("usera"));
+            Assert.True(runtime.Previous.ContainsKey("USERA"));
+
+            _issuer.Issued.Clear();
+            _clock.Advance(1);
+            SetCandidates(
+                Snapshot("s1", "USERA", paused: true, position: 51 * SessionSnapshot.TicksPerSecond),
+                Snapshot("s2", "USERB", paused: false, position: 51 * SessionSnapshot.TicksPerSecond));
+            engine.PollOnce(_clock.Now);
+
+            Assert.Contains(_issuer.Issued, call =>
+                string.Equals(call.userId, "UserB", StringComparison.OrdinalIgnoreCase) &&
+                call.command == RemoteCommands.Pause);
+            Assert.True(runtime.Pending.ContainsKey("userb"));
+            Assert.True(runtime.Pending.ContainsKey("USERB"));
         }
 
         [Fact]

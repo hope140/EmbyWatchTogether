@@ -33,7 +33,7 @@
 
 ## 配置与运行时参数
 
-`PollIntervalSeconds` 默认 `0.5` 秒，用于控制会话轮询频率；`PollIntervalSeconds`、`PauseOtherOnPlaybackStop` 和 `NotifyOtherOnPlaybackStop` 保存后通过配置事件热更新，下一轮轮询生效，配置变更还会唤醒等待中的循环。`Enabled`、`MaxRuntimeDifferenceSeconds`、`SeekToleranceSeconds`、`BarrierSeekTimeoutSeconds` 和 `StaleSessionTimeoutSeconds` 仍保留在配置模型中，但不作为当前实时同步策略；轮询频率也不会开启周期性漂移 Seek。
+`PollIntervalSeconds` 默认 `0.5` 秒，用于控制会话轮询频率；`PollIntervalSeconds`、`PauseOtherOnPlaybackStop`、`NotifyOtherOnPlaybackStop` 和 `NotifyOnSyncActions` 保存后通过配置事件热更新，下一轮轮询生效，配置变更还会唤醒等待中的循环。此前未参与实时同步策略的五个遗留配置项（`Enabled`、`MaxRuntimeDifferenceSeconds`、`SeekToleranceSeconds`、`BarrierSeekTimeoutSeconds`、`StaleSessionTimeoutSeconds`）已从配置模型移除，旧配置文件中的同名字段由序列化器忽略；轮询频率也不会开启周期性漂移 Seek。
 
 ## 版本号规则
 

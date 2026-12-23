@@ -196,8 +196,8 @@ namespace Emby.Plugins.WatchTogether
                 sample.LastActivityDateUtc >= activeSince &&
                 string.Equals(sample.ItemId, runtime.SyncItemId, StringComparison.OrdinalIgnoreCase))) return null;
 
-            var other = pair.First(entry =>
-                !string.Equals(entry.Key, room.PrimaryUserId, StringComparison.OrdinalIgnoreCase)).Value;
+            string otherUserId = room.GetOtherJoinedUserId(room.PrimaryUserId);
+            if (string.IsNullOrEmpty(otherUserId) || !pair.TryGetValue(otherUserId, out var other)) return null;
             var expires = pair.Values.Min(s => new[] {
                 s.ObservedAtUtc.AddSeconds(10),
                 s.LastActivityDateUtc.AddSeconds(SessionSelector.StaleSessionTimeoutSeconds),
@@ -691,6 +691,13 @@ namespace Emby.Plugins.WatchTogether
                     return new { RoomId = room.Id, Sent = 0, Failed = 0, Skipped = 0 };
                 }
 
+                var snapshots = BuildSnapshots(plugin, room);
+                if (!plugin.Rooms.IsCurrentRoom(room) ||
+                    !IsSameServer(room.ServerId, plugin.ResolveServerId()))
+                {
+                    return new { RoomId = room.Id, Sent = 0, Failed = 0, Skipped = 0 };
+                }
+
                 foreach (var userId in room.JoinedParticipantUserIds.ToList())
                 {
                     if (!plugin.Rooms.IsCurrentRoom(room) ||
@@ -700,7 +707,6 @@ namespace Emby.Plugins.WatchTogether
                         break;
                     }
 
-                    var snapshots = BuildSnapshots(plugin, room);
                     if (!snapshots.TryGetValue(userId, out var snapshot) ||
                         snapshot == null ||
                         !snapshot.Online ||
@@ -709,13 +715,6 @@ namespace Emby.Plugins.WatchTogether
                     {
                         skipped++;
                         continue;
-                    }
-
-                    if (!plugin.Rooms.IsCurrentRoom(room) ||
-                        !room.IsJoined(userId) ||
-                        !IsSameServer(room.ServerId, plugin.ResolveServerId()))
-                    {
-                        break;
                     }
 
                     messages.Add(new DisplayMessageTarget(
@@ -810,6 +809,12 @@ namespace Emby.Plugins.WatchTogether
                 {
                     return;
                 }
+                var snapshots = BuildSnapshots(plugin, room);
+                if (!plugin.Rooms.IsCurrentRoom(room) || !IsSameServer(room.ServerId, plugin.ResolveServerId()) ||
+                    (participantLeft && room.IsJoined(changedUserId)))
+                {
+                    return;
+                }
                 foreach (var userId in room.JoinedParticipantUserIds.ToList())
                 {
                     if (string.Equals(userId, changedUserId, StringComparison.OrdinalIgnoreCase) ||
@@ -817,13 +822,8 @@ namespace Emby.Plugins.WatchTogether
                     {
                         continue;
                     }
-                    var snapshots = BuildSnapshots(plugin, room);
                     if (!snapshots.TryGetValue(userId, out var snapshot) || snapshot == null || !snapshot.Online ||
                         snapshot.Capabilities == null || !snapshot.Capabilities.CanDisplayMessage)
-                    {
-                        continue;
-                    }
-                    if (!plugin.Rooms.IsCurrentRoom(room) || !room.IsJoined(userId) || !IsSameServer(room.ServerId, plugin.ResolveServerId()))
                     {
                         continue;
                     }
@@ -856,19 +856,14 @@ namespace Emby.Plugins.WatchTogether
                 if (!plugin.Rooms.IsCurrentRoom(room) || !IsSameServer(room.ServerId, plugin.ResolveServerId())) return;
                 string text = string.Equals(action, "pause", StringComparison.OrdinalIgnoreCase)
                     ? "管理员已请求暂停播放" : "管理员已请求继续播放";
+                var snapshots = BuildSnapshots(plugin, room, access.Runtime);
+                if (!plugin.Rooms.IsCurrentRoom(room) || !IsSameServer(room.ServerId, plugin.ResolveServerId())) return;
                 foreach (var userId in result.Users)
                 {
                     if (!room.IsJoined(userId)) continue;
-                    var snapshots = BuildSnapshots(plugin, room, access.Runtime);
                     if (!snapshots.TryGetValue(userId, out var snapshot) || snapshot == null || !snapshot.Online || snapshot.Capabilities?.CanDisplayMessage != true) continue;
                     if (actionSnapshots == null || !actionSnapshots.TryGetValue(userId, out var actionSnapshot) ||
                         !HasSameSessionIdentity(actionSnapshot, snapshot))
-                    {
-                        continue;
-                    }
-                    if (!plugin.Rooms.IsCurrentRoom(room) ||
-                        !room.IsJoined(userId) ||
-                        !IsSameServer(room.ServerId, plugin.ResolveServerId()))
                     {
                         continue;
                     }

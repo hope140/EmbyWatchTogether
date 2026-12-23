@@ -107,6 +107,17 @@ namespace Emby.Plugins.WatchTogether
                 JoinedParticipantUserIds.Contains(userId, StringComparer.OrdinalIgnoreCase);
         }
 
+        internal string GetOtherJoinedUserId(string userId)
+        {
+            if (JoinedParticipantUserIds == null)
+            {
+                return null;
+            }
+
+            return JoinedParticipantUserIds.FirstOrDefault(
+                member => !string.Equals(member, userId, StringComparison.OrdinalIgnoreCase));
+        }
+
         internal bool SetJoined(string userId, bool joined)
         {
             if (!HasParticipant(userId) || IsJoined(userId) == joined)
