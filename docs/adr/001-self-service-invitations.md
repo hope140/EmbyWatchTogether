@@ -2,6 +2,7 @@
 
 - 状态: accepted
 - 日期: 2026-09-09
+- 后续修订: `DELETE /WatchTogether/Rooms/{Id}` 现已放宽为管理员或房间内任一参与者均可结束房间（不再仅限自助房间创建者）。
 - 相关组件: `Room`、`RoomStore`、`RoomManager`、`WatchTogetherService`、嵌入式 Watch Together 页面
 
 ## 背景

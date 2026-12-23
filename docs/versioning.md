@@ -48,7 +48,7 @@ Git tag：v1.6.0.5
 
 ## 发布通道
 
-历史版本和发布记录见[发布索引](releases/README.md)及[维护记录](maintenance/README.md)。测试版沿用当前正式版的前三段，依次递增第四段。前三段的更新随正式版发布。测试版在 GitHub 标记为 prerelease。
+历史版本和发布记录见[发布索引](releases/README.md)。测试版沿用当前正式版的前三段，依次递增第四段。前三段的更新随正式版发布。测试版在 GitHub 标记为 prerelease。
 
 - `main` 只用于 `stable` 正式发布；`stable` workflow 创建普通 GitHub Release。
 - `beta` 只用于 `beta` 测试发布；`beta` workflow 创建 GitHub prerelease。
