@@ -11,7 +11,7 @@ Watch together with another person on the same Emby Server using separate accoun
 | Channel | Download | For whom |
 | --- | --- | --- |
 | Stable | [v1.8.1.0](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.0) · [notes](docs/releases/v1.8.1.0.md) | First installs and everyday use |
-| Beta | [v1.8.1.6](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.6) · [notes](docs/releases/v1.8.1.6.md) | Lets a newly joining playing follower seek and advance briefly before pausing when the host is already paused. Manual updates only. |
+| Beta | [v1.8.1.7](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.7) · [notes](docs/releases/v1.8.1.7.md) | Adds a bounded readiness timeout for missing initial positions, uses settled pause-align targets, and cleans up unavailable room state. Manual updates only. |
 
 ## Install
 
