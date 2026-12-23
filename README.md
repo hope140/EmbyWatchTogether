@@ -11,7 +11,7 @@
 | 通道 | 下载 | 适合谁 |
 | --- | --- | --- |
 | 正式版 | [v1.8.1.0](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.0) · [说明](docs/releases/v1.8.1.0.md) | 首次安装、日常使用 |
-| 测试版 | [v1.8.1.4](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.4) · [说明](docs/releases/v1.8.1.4.md) | 修复同片重开和房间状态刷新，需手动更新 |
+| 测试版 | [v1.8.1.5](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.5) · [说明](docs/releases/v1.8.1.5.md) | 修复同账号多设备来回切换并精简同步内部逻辑，需手动更新 |
 
 ## 安装
 
