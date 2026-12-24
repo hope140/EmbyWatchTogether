@@ -222,6 +222,7 @@ namespace Emby.Plugins.WatchTogether
                 "snapshot_protection_entered", "snapshot_protection_recovered", "eligibility_changed",
                 "snapshot_ignored", "stop_resume_confirmation_required",
                 "handoff_primary_pause_requested", "handoff_primary_paused", "handoff_primary_hold_interrupted",
+                "handoff_primary_resumed", "handoff_resumed_aligned",
                 "primary_transition_candidate", "primary_transition_waiting", "primary_transition_expired", "primary_transition_invalidated",
                 "manual_action", "resync", "resync_barrier_started", "handoff_started",
                 "handoff_play_requested", "handoff_target_confirmed", "handoff_barrier_started",
@@ -292,6 +293,16 @@ namespace Emby.Plugins.WatchTogether
                 case "older_activity": return "older_activity";
                 case "expired": return "expired";
                 case "source_resumed": return "source_resumed";
+                case "observing": return "observing";
+                case "accepted": return "accepted";
+                case "snapshotcount": case "snapshot_count": return "snapshot_count";
+                case "missingsnapshot": case "missing_snapshot": return "missing_snapshot";
+                case "nullsnapshot": case "null_snapshot": return "null_snapshot";
+                case "offlineorstopped": case "offline_or_stopped": return "offline_or_stopped";
+                case "remotecontrolunsupportedormismatch": case "remote_control_unsupported": return "remote_control_unsupported";
+                case "emptyordifferentitem": case "different_item": return "different_item";
+                case "invalidordifferentruntime": case "runtime_mismatch": return "runtime_mismatch";
+                case "playbackratenotone": case "playback_rate_not_one": return "playback_rate_not_one";
                 default: return "observed";
             }
         }
@@ -304,6 +315,18 @@ namespace Emby.Plugins.WatchTogether
             string statusReason,
             DateTimeOffset now)
         {
+            return Build(room, runtime, currentServerId, pluginVersion, statusReason, now, null);
+        }
+
+        internal static RoomDiagnostics Build(
+            Room room,
+            RoomRuntime runtime,
+            string currentServerId,
+            string pluginVersion,
+            string statusReason,
+            DateTimeOffset now,
+            IReadOnlyDictionary<string, SessionSnapshot> liveSessions)
+        {
             if (room == null || runtime == null) return null;
             var state = runtime.CaptureDiagnostics();
             var aliases = (room.ParticipantUserIds ?? Array.Empty<string>())
@@ -314,22 +337,10 @@ namespace Emby.Plugins.WatchTogether
                     Joined = room.IsJoined(userId),
                 }).ToList();
 
-            var selected = (state.Snapshots ?? new Dictionary<string, SessionSnapshot>())
-                .Where(p => p.Value != null && room.HasParticipant(p.Key))
-                .Select(p => ToSession(room, runtime, p.Key, p.Value, now)).ToList();
-            var selectedByUser = new Dictionary<string, RoomDiagnosticSession>(StringComparer.OrdinalIgnoreCase);
-            foreach (var session in selected)
-            {
-                selectedByUser[session.Alias] = session;
-            }
-            var allSessions = (room.ParticipantUserIds ?? Array.Empty<string>())
-                .Take(2).Select(userId =>
-                {
-                    var alias = AliasFor(room, userId);
-                    return selectedByUser.TryGetValue(alias, out var session)
-                        ? session
-                        : MissingSession(room, runtime, userId);
-                }).ToList();
+            var engineSnapshots = BuildDiagnosticSessions(room, runtime, state.Snapshots, now);
+            var currentSessions = liveSessions != null
+                ? BuildDiagnosticSessions(room, runtime, liveSessions, now)
+                : engineSnapshots;
             var pending = runtime.Pending.ToList().Take(2).Select(p => ToPending(room, p.Key, p.Value, now)).ToList();
             var handoff = ToHandoff(room, runtime.Handoff, now);
             var barrier = ToBarrier(room, runtime.Barrier, now);
@@ -363,8 +374,8 @@ namespace Emby.Plugins.WatchTogether
                     (now - state.SnapshotsAtUtc.Value).TotalSeconds > SnapshotFreshnessSeconds ? "stale" : "fresh",
                 SyncItemHash = Hash(runtime.SyncItemId),
                 Participants = aliases,
-                Sessions = allSessions,
-                Snapshots = allSessions,
+                Sessions = currentSessions,
+                Snapshots = engineSnapshots,
                 Pending = pending,
                 Handoff = handoff,
                 Barrier = barrier,
@@ -377,6 +388,30 @@ namespace Emby.Plugins.WatchTogether
                     .Select(e => ToEvent(room, e)).ToList(),
                 GeneratedAtUtc = now,
             };
+        }
+
+        private static IReadOnlyList<RoomDiagnosticSession> BuildDiagnosticSessions(
+            Room room,
+            RoomRuntime runtime,
+            IReadOnlyDictionary<string, SessionSnapshot> sourceSnapshots,
+            DateTimeOffset now)
+        {
+            var selected = (sourceSnapshots ?? new Dictionary<string, SessionSnapshot>())
+                .Where(p => p.Value != null && room.HasParticipant(p.Key))
+                .Select(p => ToSession(room, runtime, p.Key, p.Value, now)).ToList();
+            var selectedByUser = new Dictionary<string, RoomDiagnosticSession>(StringComparer.OrdinalIgnoreCase);
+            foreach (var session in selected)
+            {
+                selectedByUser[session.Alias] = session;
+            }
+            return (room.ParticipantUserIds ?? Array.Empty<string>())
+                .Take(2).Select(userId =>
+                {
+                    var alias = AliasFor(room, userId);
+                    return selectedByUser.TryGetValue(alias, out var session)
+                        ? session
+                        : MissingSession(room, runtime, userId);
+                }).ToList();
         }
 
         private static RoomDiagnosticSession ToSession(Room room, RoomRuntime runtime, string userId, SessionSnapshot s, DateTimeOffset now)

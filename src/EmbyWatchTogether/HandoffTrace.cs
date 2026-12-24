@@ -23,7 +23,9 @@ namespace Emby.Plugins.WatchTogether
                 "remote_control_unsupported",
                 "command_timeout",
                 "command_failed",
+                "playback_terminated",
                 "media handoff play item issuer unavailable",
+                "media handoff hold requires explicit resync",
                 "media handoff play item failed",
                 "media handoff timed out",
                 "media handoff identity invalid",
@@ -406,6 +408,7 @@ namespace Emby.Plugins.WatchTogether
                     case "media handoff timed out": return "handoff_timeout";
                     case "media handoff play item failed": return "play_item_failed";
                     case "media handoff play item issuer unavailable": return "issuer_unavailable";
+                    case "media handoff hold requires explicit resync": return "hold_requires_resync";
                     case "media handoff identity invalid": return "identity_invalid";
                     case "media handoff participant changed item": return "participant_changed";
                     case "play item acknowledgement timed out": return "confirmation_timeout";

@@ -158,14 +158,17 @@ namespace Emby.Plugins.WatchTogether
                 using var access = cards ? plugin.Rooms.TryEnterRoom(r.Id) : null;
                 var runtime = cards ? access?.Runtime : plugin.Rooms.GetRuntime(r.Id);
                 if (runtime == null) return null;
+                var state = runtime.State;
+                var error = runtime.Error;
+                var statusReason = GetStatusReason(plugin, r, runtime, state, error);
                 return new
                 {
-                    Playback = cards ? CardPlayback(r, runtime, GetStatusReason(plugin, r, runtime)) : null,
+                    Playback = cards ? CardPlayback(r, runtime, statusReason) : null,
                     RoomId = r.Id,
                     Name = r.Name,
-                    State = runtime.State.ToString(),
-                    Error = ToPublicError(runtime.Error),
-                    StatusReason = GetStatusReason(plugin, r, runtime),
+                    State = state.ToString(),
+                    Error = ToPublicError(error),
+                    StatusReason = statusReason,
                     PrimaryUserId = r.PrimaryUserId,
                     ParticipantUserIds = r.ParticipantUserIds,
                     JoinedParticipantUserIds = r.JoinedParticipantUserIds,
@@ -410,6 +413,11 @@ namespace Emby.Plugins.WatchTogether
                 throw new UnauthorizedAccessException("not a room participant");
             }
 
+            var sampledUserIds = new HashSet<string>(
+                (room.ParticipantUserIds ?? Array.Empty<string>()).Where(id => !string.IsNullOrWhiteSpace(id)),
+                StringComparer.OrdinalIgnoreCase);
+            var preSampledCandidates = SampleRoomCandidates(plugin, sampledUserIds);
+
             using var access = plugin.Rooms.TryEnterRoom(request.Id);
             if (access == null || !ReferenceEquals(room, access.Room))
             {
@@ -417,14 +425,21 @@ namespace Emby.Plugins.WatchTogether
             }
 
             var runtime = access.Runtime;
-            var snapshots = BuildSnapshots(plugin, room, runtime);
+            var now = DateTimeOffset.UtcNow;
+            bool covered = room.JoinedParticipantUserIds != null &&
+                room.JoinedParticipantUserIds.All(id => sampledUserIds.Contains(id));
+            var snapshots = covered
+                ? SelectSnapshots(preSampledCandidates, room, runtime, now)
+                : BuildSnapshots(plugin, room, runtime);
+            var state = runtime.State;
+            var error = runtime.Error;
             return new
             {
                 RoomId = room.Id,
                 Name = room.Name,
-                State = runtime.State.ToString(),
-                Error = ToPublicError(runtime.Error),
-                StatusReason = GetStatusReason(plugin, room, runtime),
+                State = state.ToString(),
+                Error = ToPublicError(error),
+                StatusReason = GetStatusReason(plugin, room, runtime, state, error),
                 Eligible = RoomEligibility.IsPairEligible(snapshots),
                 SyncItemId = runtime.SyncItemId,
                 PrimaryUserId = room.PrimaryUserId,
@@ -452,42 +467,66 @@ namespace Emby.Plugins.WatchTogether
 
         /// <summary>
         /// Returns a bounded, redacted diagnostic snapshot. This endpoint only
-        /// reads the bridge and runtime; it never issues a remote command.
+        /// reads the bridge and runtime; it never issues a remote command or
+        /// overwrites engine-recorded snapshot telemetry.
         /// </summary>
         public object Get(GetRoomDiagnosticsRequest request)
         {
             var plugin = RequireRuntime(requireBridge: true, requireIssuer: false);
+            var room = plugin.Rooms.GetRoom(request.Id);
+            if (room == null)
+            {
+                throw new KeyNotFoundException("room not found");
+            }
+
+            bool admin = IsAdmin();
+            if (!admin && !room.HasParticipant(CurrentUserId()))
+            {
+                throw new UnauthorizedAccessException("not a room participant");
+            }
+
+            string serverId = plugin.ResolveServerId();
+            if (!IsSameServer(room.ServerId, serverId))
+            {
+                throw new ServiceUnavailableException(
+                    "Watch Together is unavailable on the current server. Please retry shortly.");
+            }
+
+            var sampledUserIds = new HashSet<string>(
+                (room.ParticipantUserIds ?? Array.Empty<string>()).Where(id => !string.IsNullOrWhiteSpace(id)),
+                StringComparer.OrdinalIgnoreCase);
+            var preSampledCandidates = SampleRoomCandidates(plugin, sampledUserIds);
+
             using (var access = plugin.Rooms.TryEnterRoom(request.Id))
             {
-                if (access == null)
+                if (access == null || !ReferenceEquals(room, access.Room))
                 {
                     throw new KeyNotFoundException("room not found");
                 }
 
-                var room = access.Room;
-                bool admin = IsAdmin();
-                if (!admin && !room.HasParticipant(CurrentUserId()))
-                {
-                    throw new UnauthorizedAccessException("not a room participant");
-                }
-
-                string serverId = plugin.ResolveServerId();
+                serverId = plugin.ResolveServerId();
                 if (!IsSameServer(room.ServerId, serverId))
                 {
                     throw new ServiceUnavailableException(
                         "Watch Together is unavailable on the current server. Please retry shortly.");
                 }
 
-                var snapshots = BuildSnapshots(plugin, room, access.Runtime);
                 var now = DateTimeOffset.UtcNow;
-                access.Runtime.RecordDiagnosticSnapshots(snapshots, now);
+                bool covered = room.JoinedParticipantUserIds != null &&
+                    room.JoinedParticipantUserIds.All(id => sampledUserIds.Contains(id));
+                var snapshots = covered
+                    ? SelectSnapshots(preSampledCandidates, room, access.Runtime, now)
+                    : BuildSnapshots(plugin, room, access.Runtime);
+                var state = access.Runtime.State;
+                var error = access.Runtime.Error;
                 return SyncDiagnostics.Build(
                     room,
                     access.Runtime,
                     serverId,
                     plugin.Version?.ToString(),
-                    GetStatusReason(plugin, room, access.Runtime),
-                    now);
+                    GetStatusReason(plugin, room, access.Runtime, state, error),
+                    now,
+                    snapshots);
             }
         }
 
@@ -778,14 +817,38 @@ namespace Emby.Plugins.WatchTogether
             };
         }
 
-        private static Dictionary<string, SessionSnapshot> BuildSnapshots(
+        private static IReadOnlyDictionary<string, SessionSnapshot> BuildSnapshots(
             Plugin plugin, Room room, RoomRuntime runtime = null)
         {
-            var candidates = plugin.Bridge == null
-                ? new List<SessionSnapshot>()
-                : new SessionBridgeSnapshotProvider(plugin.Bridge).GetSessionSnapshots();
-            var now = DateTimeOffset.UtcNow;
-            return SessionSelector.SelectWithPrevious(candidates, room.JoinedParticipantUserIds, now, runtime?.Previous);
+            var candidates = SampleRoomCandidates(plugin, room?.JoinedParticipantUserIds);
+            return SelectSnapshots(candidates, room, runtime, DateTimeOffset.UtcNow);
+        }
+
+        private static IReadOnlyList<SessionSnapshot> SampleRoomCandidates(
+            Plugin plugin, IEnumerable<string> userIds)
+        {
+            if (plugin?.Bridge == null || userIds == null)
+            {
+                return Array.Empty<SessionSnapshot>();
+            }
+
+            return new SessionBridgeSnapshotProvider(plugin.Bridge).GetSessionSnapshots(userIds);
+        }
+
+        private static IReadOnlyDictionary<string, SessionSnapshot> SelectSnapshots(
+            IReadOnlyList<SessionSnapshot> candidates,
+            Room room,
+            RoomRuntime runtime,
+            DateTimeOffset now)
+        {
+            return SessionSelector.SelectWithPreviousDiagnostics(
+                candidates,
+                room?.JoinedParticipantUserIds,
+                now,
+                SessionSelector.StaleSessionTimeoutSeconds,
+                runtime?.Previous,
+                preservePreviousRecovery: runtime != null &&
+                    (runtime.State == RoomState.Watching || runtime.State == RoomState.Handoff)).Selected;
         }
 
         private static void NotifyMembershipChange(
@@ -1034,12 +1097,23 @@ namespace Emby.Plugins.WatchTogether
 
         private static string GetStatusReason(Plugin plugin, Room room, RoomRuntime runtime)
         {
+            return runtime == null
+                ? "waiting_for_playback"
+                : GetStatusReason(plugin, room, runtime, runtime.State, runtime.Error);
+        }
+
+        private static string GetStatusReason(
+            Plugin plugin,
+            Room room,
+            RoomRuntime runtime,
+            RoomState state,
+            string error)
+        {
             if (room == null || runtime == null) return "waiting_for_playback";
             if (!IsSameServer(room.ServerId, plugin.ResolveServerId())) return "server_unavailable";
             if (runtime.SnapshotUnavailable) return "snapshot_unavailable";
-            if (runtime.State == RoomState.Handoff) return "media_handoff";
-            if (runtime.State == RoomState.Recovering) return "transient_recovery";
-            var error = runtime.Error;
+            if (state == RoomState.Handoff) return "media_handoff";
+            if (state == RoomState.Recovering) return "transient_recovery";
             if (string.Equals(error, "停止后播放位置相差较大，请使用重新同步确认恢复", StringComparison.Ordinal)) return "stop_resume_confirmation_required";
             if (string.Equals(error, "两位参与者打开了不同视频，暂不发送同步指令", StringComparison.Ordinal)) return "different_video";
             if (string.Equals(error, "播放已停止，等待双方重新打开同一视频", StringComparison.Ordinal)) return "playback_stopped";
@@ -1047,8 +1121,8 @@ namespace Emby.Plugins.WatchTogether
             if (error != null && error.StartsWith("participant resync ", StringComparison.Ordinal)) return "participant_resync_failed";
             if (!string.IsNullOrEmpty(error)) return "command_failed";
             if (room.JoinedParticipantUserIds.Count < room.ParticipantUserIds.Count) return "member_left";
-            if (runtime.State == RoomState.Barrier) return "aligning";
-            if (runtime.State == RoomState.Watching) return "watching";
+            if (state == RoomState.Barrier) return "aligning";
+            if (state == RoomState.Watching) return "watching";
             switch (runtime.LastEligibilityFailureReason)
             {
                 case RoomEligibilityFailureReason.RemoteControlUnsupportedOrMismatch: return "remote_control_unavailable";

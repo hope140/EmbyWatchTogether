@@ -2235,6 +2235,120 @@ namespace Emby.Plugins.WatchTogether.Tests
             Assert.Equal(expectedSessionId != null ? 2 : 1, issuer.Issued.Count);
         }
 
+        [Fact]
+        public void State_SamplesOnlyRoomMemberSessions_AndPreservesBoundSessionInWatchingRecoveryWindow()
+        {
+            var primary = Guid.NewGuid().ToString("N");
+            var peer = Guid.NewGuid().ToString("N");
+            var outsider = Guid.NewGuid().ToString("N");
+            var manager = new RoomManager();
+            var room = manager.CreateRoom("server-1", "", "room", primary, new[] { primary, peer }, primary);
+            var sessionManager = new Mock<ISessionManager>();
+
+            var wantedController = new Mock<ISessionController>();
+            wantedController.SetupGet(c => c.SupportsMediaControl).Returns(true);
+            var unwantedController = new Mock<ISessionController>();
+            unwantedController.SetupGet(c => c.SupportsMediaControl).Returns(true);
+
+            var primaryBound = NewSession(sessionManager, "primary-bound", primary);
+            primaryBound.Capabilities.SupportsMediaControl = false;
+            primaryBound.SessionControllers = Array.Empty<ISessionController>();
+
+            var primaryOther = NewSession(sessionManager, "primary-other", primary);
+            primaryOther.SessionControllers = new[] { wantedController.Object };
+
+            var peerSession = NewSession(sessionManager, "peer-session", peer);
+            peerSession.SessionControllers = new[] { wantedController.Object };
+
+            var outsiderSession = NewSession(sessionManager, "outsider-session", outsider);
+            outsiderSession.SessionControllers = new[] { unwantedController.Object };
+
+            var stamp = DateTime.UtcNow;
+            primaryBound.LastActivityDate = stamp;
+            primaryOther.LastActivityDate = stamp;
+            peerSession.LastActivityDate = stamp;
+            outsiderSession.LastActivityDate = stamp;
+            sessionManager.Setup(s => s.Sessions).Returns(new List<SessionInfo>
+            {
+                outsiderSession,
+                primaryBound,
+                primaryOther,
+                peerSession,
+            });
+
+            using var bridge = new SessionBridge(sessionManager.Object);
+            var runtime = manager.GetRuntime(room.Id);
+            runtime.State = RoomState.Watching;
+            runtime.Previous[primary] = new SessionSnapshot(
+                "primary-bound",
+                primary,
+                "item-1",
+                "source-1",
+                10 * SessionSnapshot.TicksPerSecond,
+                100 * SessionSnapshot.TicksPerSecond,
+                false,
+                1.0,
+                stopped: false,
+                supportsRemoteControl: true,
+                new SessionCapabilityReport(true, new[] { RemoteCommands.Pause, RemoteCommands.Unpause, RemoteCommands.Seek }),
+                stamp);
+            runtime.Previous[peer] = SessionSnapshot.FromSessionInfo(peerSession);
+
+            var plugin = NewPlugin(manager, bridge, new RecordingIssuer(), "server-1");
+            var service = NewService(primary);
+            SetRuntimePlugin(service, plugin);
+
+            var watchingState = service.Get(new GetRoomStateRequest { Id = room.Id });
+            var watchingSessions = ((System.Collections.IEnumerable)watchingState.GetType().GetProperty("Sessions")
+                .GetValue(watchingState)).Cast<object>().ToList();
+
+            sessionManager.VerifyGet(m => m.Sessions, Times.Once);
+            unwantedController.VerifyGet(c => c.SupportsMediaControl, Times.Never);
+            wantedController.VerifyGet(c => c.SupportsMediaControl, Times.AtLeast(2));
+            Assert.False(GetBoolean(watchingState, "Eligible"));
+            Assert.Equal("primary-bound", watchingSessions
+                .Where(session => GetString(session, "UserId") == primary)
+                .Select(session => GetString(session, "SessionId"))
+                .Single());
+
+            runtime.State = RoomState.Waiting;
+            var waitingState = service.Get(new GetRoomStateRequest { Id = room.Id });
+            var waitingSessions = ((System.Collections.IEnumerable)waitingState.GetType().GetProperty("Sessions")
+                .GetValue(waitingState)).Cast<object>().ToList();
+
+            Assert.True(GetBoolean(waitingState, "Eligible"));
+            Assert.Equal("primary-other", waitingSessions
+                .Where(session => GetString(session, "UserId") == primary)
+                .Select(session => GetString(session, "SessionId"))
+                .Single());
+            unwantedController.VerifyGet(c => c.SupportsMediaControl, Times.Never);
+        }
+
+        [Fact]
+        public void Rooms_ReturnsConsistentStateErrorAndStatusReason()
+        {
+            var adminId = Guid.NewGuid().ToString("N");
+            var a = Guid.NewGuid().ToString("N");
+            var b = Guid.NewGuid().ToString("N");
+            var manager = new RoomManager();
+            var room = manager.CreateRoom("server-1", "", "room", adminId, new[] { a, b }, a);
+            var runtime = manager.GetRuntime(room.Id);
+            runtime.State = RoomState.Waiting;
+            runtime.Error = "两位参与者打开了不同视频，暂不发送同步指令";
+
+            using var bridge = new SessionBridge(new Mock<ISessionManager>().Object);
+            var plugin = NewPlugin(manager, bridge, new RecordingIssuer(), "server-1");
+            var admin = NewService(adminId, administrator: true);
+
+            var response = WithPlugin(plugin, () => admin.Get(new GetRoomsRequest { Scope = "all", IncludePlayback = true }));
+            var row = GetRoomResponse(response, room.Id);
+
+            Assert.Equal("Waiting", GetString(row, "State"));
+            Assert.Equal("两位参与者打开了不同视频，暂不发送同步指令", GetString(row, "Error"));
+            Assert.Equal("different_video", GetString(row, "StatusReason"));
+            Assert.Null(row.GetType().GetProperty("Playback").GetValue(row));
+        }
+
         private static IDisposable EnterRoomGate(RoomManager manager, string roomId)
         {
             var method = typeof(RoomManager).GetMethod(

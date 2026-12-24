@@ -302,6 +302,184 @@ namespace Emby.Plugins.WatchTogether.Tests
             }
         }
 
+        [Fact]
+        public void DiagnosticsEndpoint_IsStrictlyReadOnlyAndReportsEngineSnapshotHealth()
+        {
+            string userA = "11111111111111111111111111111111";
+            string userB = "22222222222222222222222222222222";
+            var manager = new RoomManager();
+            var room = manager.CreateRoom("server-1", "", "room", userA,
+                new[] { userA, userB }, userA);
+            var runtime = manager.GetRuntime(room.Id);
+            var sessionManager = new Mock<ISessionManager>();
+            var liveSessionA = new SessionInfo
+            {
+                Id = "live-session-a",
+                UserId = userA,
+                LastActivityDate = DateTime.UtcNow,
+                Capabilities = new MediaBrowser.Model.Session.ClientCapabilities
+                {
+                    SupportsMediaControl = true,
+                    SupportedCommands = new[] { RemoteCommands.Pause, RemoteCommands.Seek },
+                },
+            };
+            var playSessions = new System.Collections.Concurrent.ConcurrentDictionary<string, PlaySessionInfo>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["play-a"] = new PlaySessionInfo(sessionManager.Object, liveSessionA, "play-a", null)
+                {
+                    NowPlayingItem = new MediaBrowser.Model.Dto.BaseItemDto
+                    {
+                        Id = "live-item-a",
+                        RunTimeTicks = 100 * SessionSnapshot.TicksPerSecond,
+                    },
+                    PlayState = new MediaBrowser.Model.Session.PlayerStateInfo
+                    {
+                        PositionTicks = 15 * SessionSnapshot.TicksPerSecond,
+                        PlaybackRate = 1.0,
+                        MediaSourceId = "source-a",
+                        IsPaused = false,
+                    },
+                },
+            };
+            typeof(SessionInfo).GetField("_playSessions", BindingFlags.Instance | BindingFlags.NonPublic)
+                .SetValue(liveSessionA, playSessions);
+            typeof(SessionInfo).GetField("_lastPlaySessionId", BindingFlags.Instance | BindingFlags.NonPublic)
+                .SetValue(liveSessionA, "play-a");
+            sessionManager.Setup(m => m.Sessions).Returns(new List<SessionInfo> { liveSessionA });
+
+            using (var bridge = new SessionBridge(sessionManager.Object))
+            {
+                var plugin = NewPlugin(manager, bridge, "server-1");
+                var member = NewService(userA);
+
+                var beforePollFirst = Assert.IsType<RoomDiagnostics>(
+                    WithPlugin(plugin, () => member.Get(new GetRoomDiagnosticsRequest { Id = room.Id })));
+                var beforePollSecond = Assert.IsType<RoomDiagnostics>(
+                    WithPlugin(plugin, () => member.Get(new GetRoomDiagnosticsRequest { Id = room.Id })));
+
+                Assert.Equal("unknown", beforePollFirst.SnapshotHealth);
+                Assert.Equal("unknown", beforePollSecond.SnapshotHealth);
+                Assert.Null(GetSnapshotsAtUtc(runtime));
+                Assert.True(beforePollFirst.Sessions.Single(s => s.Alias == "userA").Online);
+                Assert.Equal(SyncDiagnostics.Hash("live-session-a"),
+                    beforePollFirst.Sessions.Single(s => s.Alias == "userA").SessionHash);
+                Assert.False(beforePollFirst.Snapshots.Single(s => s.Alias == "userA").Online);
+
+                var stalePollAt = DateTimeOffset.UtcNow.AddSeconds(-20);
+                RecordSnapshots(runtime, new Dictionary<string, SessionSnapshot>
+                {
+                    [userA] = DiagnosticSnapshot("engine-session-a", userA, "engine-item-a", stalePollAt),
+                }, stalePollAt);
+
+                var staleFirst = Assert.IsType<RoomDiagnostics>(
+                    WithPlugin(plugin, () => member.Get(new GetRoomDiagnosticsRequest { Id = room.Id })));
+                var staleSecond = Assert.IsType<RoomDiagnostics>(
+                    WithPlugin(plugin, () => member.Get(new GetRoomDiagnosticsRequest { Id = room.Id })));
+
+                Assert.Equal("stale", staleFirst.SnapshotHealth);
+                Assert.Equal("stale", staleSecond.SnapshotHealth);
+                Assert.Equal(stalePollAt, GetSnapshotsAtUtc(runtime));
+                Assert.Equal(SyncDiagnostics.Hash("engine-session-a"),
+                    staleFirst.Snapshots.Single(s => s.Alias == "userA").SessionHash);
+                Assert.Equal(SyncDiagnostics.Hash("live-session-a"),
+                    staleFirst.Sessions.Single(s => s.Alias == "userA").SessionHash);
+
+                var freshPollAt = DateTimeOffset.UtcNow.AddSeconds(-2);
+                RecordSnapshots(runtime, new Dictionary<string, SessionSnapshot>
+                {
+                    [userA] = DiagnosticSnapshot("engine-session-a", userA, "engine-item-a", freshPollAt),
+                }, freshPollAt);
+
+                var freshFirst = Assert.IsType<RoomDiagnostics>(
+                    WithPlugin(plugin, () => member.Get(new GetRoomDiagnosticsRequest { Id = room.Id })));
+                var freshSecond = Assert.IsType<RoomDiagnostics>(
+                    WithPlugin(plugin, () => member.Get(new GetRoomDiagnosticsRequest { Id = room.Id })));
+
+                Assert.Equal("fresh", freshFirst.SnapshotHealth);
+                Assert.Equal("fresh", freshSecond.SnapshotHealth);
+                Assert.Equal(freshPollAt, GetSnapshotsAtUtc(runtime));
+
+                typeof(RoomRuntime).GetMethod("EnterSnapshotUnavailableProtection", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .Invoke(runtime, null);
+                var unavailable = Assert.IsType<RoomDiagnostics>(
+                    WithPlugin(plugin, () => member.Get(new GetRoomDiagnosticsRequest { Id = room.Id })));
+                Assert.Equal("unavailable", unavailable.SnapshotHealth);
+                Assert.Equal(freshPollAt, GetSnapshotsAtUtc(runtime));
+            }
+        }
+
+        [Theory]
+        [InlineData("handoff_primary_resumed", "observing", "handoff_primary_resumed", "observing")]
+        [InlineData("handoff_resumed_aligned", "confirmed", "handoff_resumed_aligned", "success")]
+        [InlineData("resync", "accepted", "resync", "accepted")]
+        [InlineData("eligibility_changed", "SnapshotCount", "eligibility_changed", "snapshot_count")]
+        [InlineData("eligibility_changed", "snapshot_count", "eligibility_changed", "snapshot_count")]
+        [InlineData("eligibility_changed", "MissingSnapshot", "eligibility_changed", "missing_snapshot")]
+        [InlineData("eligibility_changed", "missing_snapshot", "eligibility_changed", "missing_snapshot")]
+        [InlineData("eligibility_changed", "NullSnapshot", "eligibility_changed", "null_snapshot")]
+        [InlineData("eligibility_changed", "null_snapshot", "eligibility_changed", "null_snapshot")]
+        [InlineData("eligibility_changed", "OfflineOrStopped", "eligibility_changed", "offline_or_stopped")]
+        [InlineData("eligibility_changed", "offline_or_stopped", "eligibility_changed", "offline_or_stopped")]
+        [InlineData("eligibility_changed", "RemoteControlUnsupportedOrMismatch", "eligibility_changed", "remote_control_unsupported")]
+        [InlineData("eligibility_changed", "remote_control_unsupported", "eligibility_changed", "remote_control_unsupported")]
+        [InlineData("eligibility_changed", "EmptyOrDifferentItem", "eligibility_changed", "different_item")]
+        [InlineData("eligibility_changed", "different_item", "eligibility_changed", "different_item")]
+        [InlineData("eligibility_changed", "InvalidOrDifferentRuntime", "eligibility_changed", "runtime_mismatch")]
+        [InlineData("eligibility_changed", "runtime_mismatch", "eligibility_changed", "runtime_mismatch")]
+        [InlineData("eligibility_changed", "PlaybackRateNotOne", "eligibility_changed", "playback_rate_not_one")]
+        [InlineData("eligibility_changed", "playback_rate_not_one", "eligibility_changed", "playback_rate_not_one")]
+        [InlineData("custom_private_event", "secret_private_token", "observed", "observed")]
+        public void Export_PreservesHandoffResumedAndEligibilityResultAllowList_AndSanitizesUnknown(
+            string type, string result, string expectedType, string expectedResult)
+        {
+            var manager = new RoomManager();
+            var room = manager.CreateRoom("server-1", "", "room", "u1", new[] { "u1", "u2" }, "u1");
+            var runtime = manager.GetRuntime(room.Id);
+            var now = new DateTimeOffset(2026, 12, 24, 0, 0, 0, TimeSpan.Zero);
+            Record(runtime, type, "u1", null, result, null, null, now);
+
+            var exported = SyncDiagnostics.Build(room, runtime, "server-1", "1.7.3.0", "watching", now);
+            var diagnosticEvent = Assert.Single(exported.Events);
+            Assert.Equal(expectedType, diagnosticEvent.Type);
+            Assert.Equal(expectedResult, diagnosticEvent.Result);
+        }
+
+        [Fact]
+        public void HandoffTrace_NormalizesHoldRequiresResyncAndPlaybackTerminated()
+        {
+            var infos = new List<string>();
+            var logger = new Mock<MediaBrowser.Model.Logging.ILogger>();
+            logger.Setup(l => l.Info(It.IsAny<string>(), It.IsAny<object[]>()))
+                .Callback<string, object[]>((message, _) => infos.Add(message));
+
+            var now = new DateTimeOffset(2026, 12, 24, 0, 0, 0, TimeSpan.Zero);
+            var handoff = new MediaHandoffState
+            {
+                TargetItemId = "target-1",
+                SourceItemId = "source-1",
+                StartedAtUtc = now.AddSeconds(-1),
+                Generation = 1,
+                RetryCount = 1,
+            };
+
+            var handoffTraceType = typeof(SyncDiagnostics).Assembly.GetType("Emby.Plugins.WatchTogether.HandoffTrace");
+            Assert.NotNull(handoffTraceType);
+            var failedMethod = handoffTraceType.GetMethod("Failed", BindingFlags.Public | BindingFlags.Static);
+            Assert.NotNull(failedMethod);
+
+            failedMethod.Invoke(null, new object[] { logger.Object, "room-1", handoff, "media handoff hold requires explicit resync", now });
+            failedMethod.Invoke(null, new object[] { logger.Object, "room-1", handoff, "playback_terminated", now });
+            failedMethod.Invoke(null, new object[] { logger.Object, "room-1", handoff, "private raw exception detail", now });
+
+            Assert.Equal(3, infos.Count);
+            Assert.Contains("error=hold_requires_resync", infos[0]);
+            Assert.DoesNotContain("error=unknown", infos[0]);
+            Assert.Contains("error=playback_terminated", infos[1]);
+            Assert.DoesNotContain("error=unknown", infos[1]);
+            Assert.Contains("error=unknown", infos[2]);
+            Assert.DoesNotContain("private", infos[2]);
+        }
+
         private static void Record(RoomRuntime runtime, string type, string userId, string command,
             string result, long? position, double? latency, DateTimeOffset at)
         {
@@ -349,6 +527,12 @@ namespace Emby.Plugins.WatchTogether.Tests
         {
             return typeof(RoomRuntime).GetMethod("CaptureDiagnostics", BindingFlags.Instance | BindingFlags.NonPublic)
                 .Invoke(runtime, null);
+        }
+
+        private static DateTimeOffset? GetSnapshotsAtUtc(RoomRuntime runtime)
+        {
+            var captured = Capture(runtime);
+            return (DateTimeOffset?)captured.GetType().GetProperty("SnapshotsAtUtc").GetValue(captured);
         }
 
         private static Plugin NewPlugin(RoomManager manager, SessionBridge bridge, string serverId,
