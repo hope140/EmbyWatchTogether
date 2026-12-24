@@ -21,6 +21,9 @@ test('停止后大位置差明确请求确认，成员操作说明视频切换�
         { Type: 'handoff_primary_pause_requested', Result: 'pending' },
         { Type: 'handoff_primary_paused', Result: 'success' },
         { Type: 'handoff_primary_hold_interrupted', Result: 'changed' },
+        { Type: 'handoff_primary_resumed', Result: 'observing' },
+        { Type: 'handoff_resumed_aligned', Result: 'success' },
+        { Type: 'eligibility_changed', Result: 'remote_control_unsupported' },
         { Type: 'primary_transition_expired private-event', Result: 'expired private-result' }
       ] });
     });
@@ -39,13 +42,27 @@ test('停止后大位置差明确请求确认，成员操作说明视频切换�
   await expect(page.locator('.wt-diagnostics')).toContainText('请求主用户暂停等待');
   await expect(page.locator('.wt-diagnostics')).toContainText('主用户已暂停等待');
   await expect(page.locator('.wt-diagnostics')).toContainText('主用户操作取消换片等待');
+  await expect(page.locator('.wt-diagnostics')).toContainText('主用户继续播放，转为自然对齐观察，观察中');
+  await expect(page.locator('.wt-diagnostics')).toContainText('主用户继续后自然对齐完成，成功');
+  await expect(page.locator('.wt-diagnostics')).toContainText('同步条件变化，远程控制不可用或不一致');
   const download = page.waitForEvent('download');
   await page.locator('[data-action=exportDiagnostics]').click();
   const stream = await (await download).createReadStream();
   let exported = '';
   for await (const chunk of stream) exported += chunk.toString();
   const data = JSON.parse(exported);
-  expect(data.events.map(x => x.type)).toEqual(['observed', 'handoff_primary_hold_interrupted', 'handoff_primary_paused', 'handoff_primary_pause_requested', 'stop_resume_confirmation_required', 'primary_transition_expired', 'primary_transition_waiting']);
+  expect(data.events.map(x => [x.type, x.result])).toEqual([
+    ['observed', null],
+    ['eligibility_changed', 'remote_control_unsupported'],
+    ['handoff_resumed_aligned', 'success'],
+    ['handoff_primary_resumed', 'observing'],
+    ['handoff_primary_hold_interrupted', 'changed'],
+    ['handoff_primary_paused', 'success'],
+    ['handoff_primary_pause_requested', 'pending'],
+    ['stop_resume_confirmation_required', 'pending'],
+    ['primary_transition_expired', 'expired'],
+    ['primary_transition_waiting', 'pending']
+  ]);
   expect(exported).not.toContain('private-');
 });
 
