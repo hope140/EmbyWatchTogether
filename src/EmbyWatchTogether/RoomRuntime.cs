@@ -316,8 +316,7 @@ namespace Emby.Plugins.WatchTogether
             return new SessionSnapshot(source.SessionId, source.UserId, source.ItemId, source.MediaSourceId,
                 source.PositionTicks, source.RunTimeTicks, source.IsPaused, source.PlaybackRate,
                 source.Stopped, source.SupportsRemoteControl,
-                new SessionCapabilityReport(source.Capabilities?.SupportsRemoteControl == true,
-                    source.Capabilities?.SupportedCommands ?? Array.Empty<string>()),
+                source.Capabilities ?? SessionCapabilityReport.None,
                 source.LastActivityDateUtc);
         }
 

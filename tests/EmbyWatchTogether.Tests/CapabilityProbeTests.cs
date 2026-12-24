@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Reflection;
 using Xunit;
 
 namespace Emby.Plugins.WatchTogether.Tests
@@ -13,6 +15,74 @@ namespace Emby.Plugins.WatchTogether.Tests
             Assert.False(report.SupportsRemoteControl);
             Assert.False(report.CanControlPlayback);
             Assert.False(report.CanDisplayMessage);
+        }
+
+        [Fact]
+        public void Probe_NoRemoteControlAndNoValidCommands_ReusesSharedNoneReport()
+        {
+            var empty = CapabilityProbe.Probe(false, null, null);
+            var whitespace = CapabilityProbe.Probe(false, new[] { "", "   ", null }, Array.Empty<string>());
+            var nullSession = CapabilityProbe.Probe(session: null);
+
+            Assert.Same(empty, whitespace);
+            Assert.Same(empty, nullSession);
+            Assert.False(empty.SupportsRemoteControl);
+            Assert.Empty(empty.SupportedCommands);
+            Assert.False(empty.CanPlayItem);
+            Assert.False(empty.CanControlPlayback);
+        }
+
+        [Fact]
+        public void Probe_RemoteControlFlagWithoutCommands_PreservesRemoteControlWithoutSharingNone()
+        {
+            var none = CapabilityProbe.Probe(false, null, null);
+            var flagOnly = CapabilityProbe.Probe(true, new[] { " ", "" }, Array.Empty<string>());
+
+            Assert.NotSame(none, flagOnly);
+            Assert.True(flagOnly.SupportsRemoteControl);
+            Assert.Empty(flagOnly.SupportedCommands);
+            Assert.True(flagOnly.CanPlayItem);
+            Assert.False(flagOnly.CanControlPlayback);
+        }
+
+        [Fact]
+        public void PublicConstructor_DefensivelyCopiesAndDeduplicatesCommandsCaseInsensitively()
+        {
+            var mutable = new List<string> { "Pause", "pause", "Seek" };
+            var report = new SessionCapabilityReport(true, mutable);
+            mutable.Add("Unpause");
+
+            Assert.Equal(2, report.SupportedCommands.Count);
+            Assert.True(report.CanPause);
+            Assert.True(report.CanSeek);
+            Assert.False(report.CanUnpause);
+            Assert.False(report.CanControlPlayback);
+        }
+
+        [Fact]
+        public void RoomRuntime_CopySnapshot_ReusesImmutableCapabilitiesAndFreezesScalars()
+        {
+            var capabilities = CapabilityProbe.Probe(false, new[] { " pause ", "SEEK" }, new[] { "unpause", "DisplayMessage" });
+            var observedAt = DateTimeOffset.UtcNow.AddSeconds(-3);
+            var source = new SessionSnapshot(
+                "s1", "u1", "42", "ms1", 15_000_000, 120_000_000,
+                isPaused: true, playbackRate: 1.0, stopped: false, supportsRemoteControl: true,
+                capabilities: capabilities, lastActivityDateUtc: observedAt);
+
+            var copyMethod = typeof(RoomRuntime).GetMethod("CopySnapshot", BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.NotNull(copyMethod);
+            var copied = (SessionSnapshot)copyMethod.Invoke(null, new object[] { source });
+
+            Assert.NotNull(copied);
+            Assert.NotSame(source, copied);
+            Assert.Same(source.Capabilities, copied.Capabilities);
+            Assert.Equal(source.SessionId, copied.SessionId);
+            Assert.Equal(source.UserId, copied.UserId);
+            Assert.Equal(source.ItemId, copied.ItemId);
+            Assert.Equal(source.PositionTicks, copied.PositionTicks);
+            Assert.Equal(source.IsPaused, copied.IsPaused);
+            Assert.Equal(source.Stopped, copied.Stopped);
+            Assert.Equal(source.LastActivityDateUtc, copied.LastActivityDateUtc);
         }
 
         [Theory]

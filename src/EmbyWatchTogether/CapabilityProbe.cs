@@ -25,12 +25,23 @@ namespace Emby.Plugins.WatchTogether
     /// </summary>
     public sealed class SessionCapabilityReport
     {
+        internal static readonly SessionCapabilityReport None =
+            new SessionCapabilityReport(false, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+
         public SessionCapabilityReport(bool supportsRemoteControl, IEnumerable<string> supportedCommands)
         {
             SupportsRemoteControl = supportsRemoteControl;
             SupportedCommands = new HashSet<string>(
                 supportedCommands ?? Enumerable.Empty<string>(),
                 StringComparer.OrdinalIgnoreCase);
+        }
+
+        internal SessionCapabilityReport(bool supportsRemoteControl, HashSet<string> ownedCommands)
+        {
+            SupportsRemoteControl = supportsRemoteControl;
+            SupportedCommands = ownedCommands != null && Equals(ownedCommands.Comparer, StringComparer.OrdinalIgnoreCase)
+                ? ownedCommands
+                : new HashSet<string>(ownedCommands ?? Enumerable.Empty<string>(), StringComparer.OrdinalIgnoreCase);
         }
 
         public bool SupportsRemoteControl { get; }
@@ -74,12 +85,18 @@ namespace Emby.Plugins.WatchTogether
             IEnumerable<string> sessionCommands,
             IEnumerable<string> capabilityCommands)
         {
-            var commands = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            AddRange(commands, sessionCommands);
-            AddRange(commands, capabilityCommands);
+            HashSet<string> commands = null;
+            AddRange(ref commands, sessionCommands);
+            AddRange(ref commands, capabilityCommands);
 
-            bool remoteControl = supportsRemoteControl || commands.Count > 0;
-            return new SessionCapabilityReport(remoteControl, commands);
+            if (commands == null || commands.Count == 0)
+            {
+                return supportsRemoteControl
+                    ? new SessionCapabilityReport(true, new HashSet<string>(StringComparer.OrdinalIgnoreCase))
+                    : SessionCapabilityReport.None;
+            }
+
+            return new SessionCapabilityReport(true, commands);
         }
 
         /// <summary>
@@ -89,7 +106,7 @@ namespace Emby.Plugins.WatchTogether
         {
             if (session == null)
             {
-                return new SessionCapabilityReport(false, Enumerable.Empty<string>());
+                return SessionCapabilityReport.None;
             }
 
             return Probe(
@@ -98,7 +115,7 @@ namespace Emby.Plugins.WatchTogether
                 session.Capabilities?.SupportedCommands);
         }
 
-        private static void AddRange(ISet<string> target, IEnumerable<string> source)
+        private static void AddRange(ref HashSet<string> target, IEnumerable<string> source)
         {
             if (source == null)
             {
@@ -109,6 +126,11 @@ namespace Emby.Plugins.WatchTogether
             {
                 if (!string.IsNullOrWhiteSpace(item))
                 {
+                    if (target == null)
+                    {
+                        target = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    }
+
                     target.Add(item.Trim());
                 }
             }

@@ -1,8 +1,10 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Concurrent;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaBrowser.Controller.Library;
@@ -1527,6 +1529,178 @@ namespace Emby.Plugins.WatchTogether.Tests
         {
             using var f=new Fixture();f.Play(f.A,"p1",1500);f.Polls(0,4);
             Assert.Contains(f.Issuer.Calls,c=>c.command=="Seek");
+        }
+
+        [Fact]
+        public void LongLivedSession_BoundsStoppedHistoryAndCleansAbandonedWeakReferences()
+        {
+            using var f = new Fixture();
+            var initial = f.A.GetPlaySessionInfo("p1");
+            f.ServerStop(f.A, initial);
+            f.A.RemovePlaySession(initial);
+
+            var (maxIds, state) = GetSessionStopsState(f.Bridge, f.A);
+            Assert.Equal(128, maxIds);
+
+            RunMixedPlaybackCycles(f, totalCycles: 220);
+
+            Assert.InRange(CollectionCount(state, "Ids"), 1, maxIds);
+            Assert.InRange(CollectionCount(state, "Starts"), 0, maxIds);
+            Assert.InRange(CollectionCount(state, "Observed"), 0, maxIds);
+
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+
+            var recent = f.Play(f.A, "recent-after-gc", 320);
+            f.Start(f.A, recent);
+            f.Progress(f.A, recent);
+            var activeSnapshot = f.Provider.GetSessionSnapshots().Single(s => s.UserId == "u1");
+            Assert.False(activeSnapshot.Stopped);
+            Assert.Equal(1, CollectionCount(state, "Starts"));
+            Assert.Equal(1, CollectionCount(state, "Observed"));
+
+            f.ServerStop(f.A, recent);
+            f.A.RemovePlaySession(recent);
+            Assert.True(activeSnapshot.Stopped);
+            Assert.Equal(maxIds, CollectionCount(state, "Ids"));
+            Assert.Equal(maxIds, CollectionCount(state, "IdOrder"));
+            Assert.Equal(0, CollectionCount(state, "Starts"));
+            Assert.Equal(0, CollectionCount(state, "Observed"));
+
+            // Progress-only recreation of the recently stopped ID remains blocked.
+            var recreated = f.Play(f.A, "recent-after-gc", 420);
+            f.Progress(f.A, recreated);
+            Assert.True(f.Provider.GetSessionSnapshots().Single(s => s.UserId == "u1").Stopped);
+
+            // Explicit same-ID Start reopens playback with negative reused StartSequence.
+            f.Start(f.A, recreated);
+            var reusedSnapshot = f.Provider.GetSessionSnapshots().Single(s => s.UserId == "u1");
+            Assert.False(reusedSnapshot.Stopped);
+            var seqProp = typeof(SessionSnapshot).GetProperty("PlaybackStartSequence", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.NotNull(seqProp);
+            Assert.True((long)seqProp.GetValue(reusedSnapshot) < 0);
+
+            // Delayed Stop for the older object must not poison a newer explicit Start with the same ID.
+            f.A.RemovePlaySession(recreated);
+            var newerSameId = f.Play(f.A, "recent-after-gc", 500);
+            f.Start(f.A, newerSameId);
+            f.ServerStop(f.A, recreated);
+            Assert.True(reusedSnapshot.Stopped);
+            Assert.False(f.Provider.GetSessionSnapshots().Single(s => s.UserId == "u1").Stopped);
+            Assert.InRange(CollectionCount(state, "Ids"), 1, maxIds);
+            Assert.Equal(1, CollectionCount(state, "Starts"));
+            Assert.Equal(1, CollectionCount(state, "Observed"));
+        }
+
+        [Fact]
+        public void StoppedIdEviction_RefreshesDuplicateStopPrefersDetachedAndCapsAllAttachedFifo()
+        {
+            using var f = new Fixture();
+            var initial = f.A.GetPlaySessionInfo("p1");
+            f.Stop(f.A, initial);
+            f.A.RemovePlaySession(initial);
+
+            var (maxIds, state) = GetSessionStopsState(f.Bridge, f.A);
+            var idsDict = (IDictionary)state.GetType().GetField("Ids", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(state);
+
+            // 1. Keep one old stopped playback attached, and one detached ID that will be refreshed by duplicate Stop.
+            var attachedOld = f.Play(f.A, "attached-old", 100);
+            f.Stop(f.A, attachedOld); // Intentionally NOT removed from SessionInfo.
+
+            var refreshedOld = f.Play(f.A, "refreshed-old", 100);
+            f.Stop(f.A, refreshedOld);
+            f.A.RemovePlaySession(refreshedOld);
+
+            for (int i = 0; i < maxIds - 2; i++)
+            {
+                var p = f.Play(f.A, "detached-" + i, 100);
+                f.Stop(f.A, p);
+                f.A.RemovePlaySession(p);
+            }
+
+            Assert.Equal(maxIds, CollectionCount(state, "Ids"));
+            Assert.True(idsDict.Contains("attached-old"));
+            Assert.True(idsDict.Contains("refreshed-old"));
+            Assert.True(idsDict.Contains("detached-0"));
+
+            // Duplicate Stop refreshes "refreshed-old" so "detached-0" is the oldest detached entry.
+            f.Manager.Raise(m => m.PlaybackStopped += null,
+                new PlaybackStopEventArgs { Session = f.A, PlaySessionId = "refreshed-old" });
+
+            var extraDetached = f.Play(f.A, "detached-extra", 100);
+            f.Stop(f.A, extraDetached);
+            f.A.RemovePlaySession(extraDetached);
+
+            Assert.Equal(maxIds, CollectionCount(state, "Ids"));
+            Assert.True(idsDict.Contains("attached-old"));
+            Assert.True(idsDict.Contains("refreshed-old"));
+            Assert.False(idsDict.Contains("detached-0"));
+
+            // 2. When all > MaxStoppedPlaySessionIds stopped playbacks remain attached, FIFO strictly caps at maxIds.
+            for (int i = 0; i < maxIds + 5; i++)
+            {
+                var attached = f.Play(f.A, "all-attached-" + i, 100);
+                f.Stop(f.A, attached); // All kept attached on SessionInfo.
+            }
+
+            Assert.Equal(maxIds, CollectionCount(state, "Ids"));
+            Assert.Equal(maxIds, CollectionCount(state, "IdOrder"));
+            Assert.False(idsDict.Contains("all-attached-0"));
+            Assert.True(idsDict.Contains("all-attached-" + (maxIds + 4)));
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void RunMixedPlaybackCycles(Fixture f, int totalCycles)
+        {
+            for (int i = 0; i < totalCycles; i++)
+            {
+                string id = "cycle-" + i;
+                var playback = f.Play(f.A, id, 100 + (i % 60));
+                if (i % 7 == 0)
+                {
+                    // Abandoned after Progress without Start or Stop.
+                    f.Progress(f.A, playback);
+                    _ = f.Provider.GetSessionSnapshots();
+                    f.A.RemovePlaySession(playback);
+                }
+                else if (i % 5 == 0)
+                {
+                    // Abandoned after Start + Progress without Stop.
+                    f.Start(f.A, playback);
+                    f.Progress(f.A, playback);
+                    _ = f.Provider.GetSessionSnapshots();
+                    f.A.RemovePlaySession(playback);
+                }
+                else
+                {
+                    f.Start(f.A, playback);
+                    f.Progress(f.A, playback);
+                    var snap = f.Provider.GetSessionSnapshots().Single(s => s.UserId == "u1");
+                    f.ServerStop(f.A, playback);
+                    Assert.True(snap.Stopped);
+                    f.A.RemovePlaySession(playback);
+                }
+            }
+        }
+
+        private static (int maxIds, object sessionStops) GetSessionStopsState(SessionBridge bridge, SessionInfo session)
+        {
+            var flags = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic;
+            var filter = typeof(SessionBridge).GetField("_stoppedPlaybacks", flags).GetValue(bridge);
+            int maxIds = (int)filter.GetType().GetField("MaxStoppedPlaySessionIds", flags).GetRawConstantValue();
+            var sessionsTable = filter.GetType().GetField("_sessions", flags).GetValue(filter);
+            var args = new object[] { session, null };
+            Assert.True((bool)sessionsTable.GetType().GetMethod("TryGetValue").Invoke(sessionsTable, args));
+            return (maxIds, args[1]);
+        }
+
+        private static int CollectionCount(object sessionStops, string fieldName)
+        {
+            var collection = (ICollection)sessionStops.GetType()
+                .GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic)
+                .GetValue(sessionStops);
+            return collection.Count;
         }
     }
 }

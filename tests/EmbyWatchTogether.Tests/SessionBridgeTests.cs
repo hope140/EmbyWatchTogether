@@ -120,6 +120,55 @@ namespace Emby.Plugins.WatchTogether.Tests
             bridge.Dispose();
         }
 
+        [Fact]
+        public void SnapshotProvider_GetSessionSnapshotsForUsers_NullOrEmpty_SkipsSessionEnumeration()
+        {
+            var manager = new Mock<ISessionManager>();
+            manager.SetupGet(m => m.Sessions).Returns(new List<SessionInfo> { NewSession("s1", "u1") });
+            using var bridge = new SessionBridge(manager.Object);
+            var provider = new SessionBridgeSnapshotProvider(bridge);
+
+            Assert.Empty(provider.GetSessionSnapshots(null));
+            Assert.Empty(provider.GetSessionSnapshots(Array.Empty<string>()));
+            Assert.Empty(provider.GetSessionSnapshots(new[] { null, string.Empty, "   " }));
+
+            manager.VerifyGet(m => m.Sessions, Times.Never);
+        }
+
+        [Fact]
+        public void SnapshotProvider_GetSessionSnapshotsForUsers_SnapshotsOnlyMatchingUsers()
+        {
+            var manager = NewManager();
+            var wantedController = new Mock<ISessionController>();
+            wantedController.SetupGet(c => c.SupportsMediaControl).Returns(true);
+            var unwantedController = new Mock<ISessionController>();
+            unwantedController.SetupGet(c => c.SupportsMediaControl).Returns(true);
+            var anonymousController = new Mock<ISessionController>();
+            anonymousController.SetupGet(c => c.SupportsMediaControl).Returns(true);
+
+            var s1 = NewControllableSession("s1", "u1", wantedController.Object);
+            var s2 = NewControllableSession("s2", "u2", unwantedController.Object);
+            var s3 = NewControllableSession("s3", "U1", wantedController.Object);
+            var s4 = NewControllableSession("s4", null, anonymousController.Object);
+            manager.Setup(m => m.Sessions).Returns(new List<SessionInfo> { s1, s2, s3, s4 });
+
+            using var bridge = new SessionBridge(manager.Object);
+            var provider = new SessionBridgeSnapshotProvider(bridge);
+
+            var filtered = provider.GetSessionSnapshots(new[] { "u1", "U1", " ", "missing-user" });
+
+            Assert.Equal(2, filtered.Count);
+            Assert.Equal(new[] { "s1", "s3" }, filtered.Select(s => s.SessionId).ToArray());
+            Assert.All(filtered, s => Assert.True(s.SupportsRemoteControl));
+            wantedController.VerifyGet(c => c.SupportsMediaControl, Times.AtLeast(2));
+            unwantedController.VerifyGet(c => c.SupportsMediaControl, Times.Never);
+            anonymousController.VerifyGet(c => c.SupportsMediaControl, Times.Never);
+
+            var all = provider.GetSessionSnapshots();
+            Assert.Equal(4, all.Count);
+            unwantedController.VerifyGet(c => c.SupportsMediaControl, Times.AtLeastOnce);
+        }
+
         private static Mock<ISessionManager> NewManager()
         {
             var mock = new Mock<ISessionManager>();
@@ -151,6 +200,21 @@ namespace Emby.Plugins.WatchTogether.Tests
             {
                 Id = id,
                 UserId = userId,
+            };
+        }
+
+        private static SessionInfo NewControllableSession(string id, string userId, ISessionController controller)
+        {
+            return new SessionInfo
+            {
+                Id = id,
+                UserId = userId,
+                Capabilities = new ClientCapabilities
+                {
+                    SupportsMediaControl = true,
+                    SupportedCommands = new[] { "Pause", "Unpause", "Seek" },
+                },
+                SessionControllers = new[] { controller },
             };
         }
     }
