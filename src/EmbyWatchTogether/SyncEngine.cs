@@ -67,6 +67,8 @@ namespace Emby.Plugins.WatchTogether
         private readonly object _snapshotPollLock = new object();
         private readonly object _roomDispatchLock = new object();
         private readonly HashSet<string> _activeRoomPolls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Queue<string> _pendingRoomPolls = new Queue<string>();
+        private readonly HashSet<string> _queuedRoomPolls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private int _nextRoomIndex;
         private RoomObservation _latestRoomObservation;
         private int _snapshotFailureGeneration;
@@ -134,7 +136,10 @@ namespace Emby.Plugins.WatchTogether
             _pauseOtherOnPlaybackStop = options.PauseOtherOnPlaybackStop;
             _notifyOtherOnPlaybackStop = options.NotifyOtherOnPlaybackStop;
             _notifyOnSyncActions = options.NotifyOnSyncActions;
+            _roomManager.RoomWakeRequested += OnRoomWakeRequested;
         }
+
+        private void OnRoomWakeRequested() => RequestImmediatePoll();
 
         public void Start()
         {
@@ -188,6 +193,7 @@ namespace Emby.Plugins.WatchTogether
 
         public void Stop()
         {
+            _roomManager.RoomWakeRequested -= OnRoomWakeRequested;
             _notifications.Stop();
             Thread thread;
             lock (_lock)
@@ -215,7 +221,7 @@ namespace Emby.Plugins.WatchTogether
         {
             lock (_lock)
             {
-                if (_disposed)
+                if (_disposed || _stopRequested)
                 {
                     return;
                 }
@@ -243,10 +249,26 @@ namespace Emby.Plugins.WatchTogether
 
         private void ScheduleRoomPolls()
         {
+            if (_roomManager.RoomCount == 0)
+            {
+                Volatile.Write(ref _latestRoomObservation, null);
+                lock (_roomDispatchLock)
+                {
+                    _pendingRoomPolls.Clear();
+                    _queuedRoomPolls.Clear();
+                }
+                return;
+            }
+
             var rooms = _roomManager.ListRooms();
             if (rooms.Count == 0)
             {
                 Volatile.Write(ref _latestRoomObservation, null);
+                lock (_roomDispatchLock)
+                {
+                    _pendingRoomPolls.Clear();
+                    _queuedRoomPolls.Clear();
+                }
                 return;
             }
 
@@ -254,37 +276,111 @@ namespace Emby.Plugins.WatchTogether
             Volatile.Write(ref _latestRoomObservation, ObserveRooms(rooms, now, now));
             lock (_roomDispatchLock)
             {
-                int visited = 0;
-                while (!_stopRequested && visited < rooms.Count && _activeRoomPolls.Count < MaxConcurrentRoomPolls)
+                if (_stopRequested)
                 {
-                    _nextRoomIndex %= rooms.Count;
-                    var roomId = rooms[_nextRoomIndex++].Id;
-                    visited++;
-                    if (!_activeRoomPolls.Add(roomId)) continue;
+                    _pendingRoomPolls.Clear();
+                    _queuedRoomPolls.Clear();
+                    return;
+                }
 
-                    if (!ThreadPool.QueueUserWorkItem(_ => RunScheduledRoom(roomId)))
+                int startIndex = _nextRoomIndex % rooms.Count;
+                _nextRoomIndex = (startIndex + 1) % rooms.Count;
+                for (int i = 0; i < rooms.Count; i++)
+                {
+                    var roomId = rooms[(startIndex + i) % rooms.Count].Id;
+                    if (_activeRoomPolls.Contains(roomId))
+                    {
+                        continue;
+                    }
+
+                    if (_queuedRoomPolls.Add(roomId))
+                    {
+                        _pendingRoomPolls.Enqueue(roomId);
+                    }
+                }
+
+                while (!_stopRequested &&
+                       _activeRoomPolls.Count < MaxConcurrentRoomPolls &&
+                       TryDequeueNextPendingRoomLocked(out var roomId))
+                {
+                    _activeRoomPolls.Add(roomId);
+                    bool queued = false;
+                    try
+                    {
+                        queued = ThreadPool.QueueUserWorkItem(_ => RunScheduledRoom(roomId));
+                    }
+                    catch
+                    {
+                        queued = false;
+                    }
+
+                    if (!queued)
                     {
                         _activeRoomPolls.Remove(roomId);
+                        break;
                     }
                 }
             }
         }
 
+        private bool TryDequeueNextPendingRoomLocked(out string roomId)
+        {
+            while (_pendingRoomPolls.Count > 0)
+            {
+                var candidate = _pendingRoomPolls.Dequeue();
+                _queuedRoomPolls.Remove(candidate);
+                if (!_activeRoomPolls.Contains(candidate))
+                {
+                    roomId = candidate;
+                    return true;
+                }
+            }
+
+            roomId = null;
+            return false;
+        }
+
         private void RunScheduledRoom(string roomId)
         {
-            try
+            string currentRoomId = roomId;
+            while (currentRoomId != null)
             {
-                // Workers that are admitted but have not started can pick up a
-                // fresher observation without queuing a second run for the room.
-                var observation = Volatile.Read(ref _latestRoomObservation);
-                if (observation != null) PollRoom(roomId, observation, waitForRoom: false);
-            }
-            finally
-            {
-                lock (_roomDispatchLock)
+                bool faulted = true;
+                try
                 {
-                    _activeRoomPolls.Remove(roomId);
-                    Monitor.PulseAll(_roomDispatchLock);
+                    if (!_stopRequested)
+                    {
+                        // Workers that are admitted but have not started can pick up a
+                        // fresher observation without queuing a second run for the room.
+                        var observation = Volatile.Read(ref _latestRoomObservation);
+                        if (observation != null) PollRoom(currentRoomId, observation, waitForRoom: false);
+                    }
+
+                    faulted = false;
+                }
+                finally
+                {
+                    string nextRoomId = null;
+                    lock (_roomDispatchLock)
+                    {
+                        _activeRoomPolls.Remove(currentRoomId);
+                        if (_stopRequested)
+                        {
+                            _pendingRoomPolls.Clear();
+                            _queuedRoomPolls.Clear();
+                        }
+                        else if (!faulted &&
+                                 _activeRoomPolls.Count < MaxConcurrentRoomPolls &&
+                                 TryDequeueNextPendingRoomLocked(out var candidate))
+                        {
+                            _activeRoomPolls.Add(candidate);
+                            nextRoomId = candidate;
+                        }
+
+                        Monitor.PulseAll(_roomDispatchLock);
+                    }
+
+                    currentRoomId = nextRoomId;
                 }
             }
         }
@@ -794,6 +890,7 @@ namespace Emby.Plugins.WatchTogether
 
         public void Dispose()
         {
+            _roomManager.RoomWakeRequested -= OnRoomWakeRequested;
             _notifications.Stop();
             Thread thread;
             lock (_lock)
@@ -838,7 +935,10 @@ namespace Emby.Plugins.WatchTogether
 
                     try
                     {
-                        WaitHandle.WaitAny(waitHandles, GetPollTimeoutMilliseconds());
+                        int timeoutMs = _roomManager.RoomCount == 0
+                            ? Timeout.Infinite
+                            : GetPollTimeoutMilliseconds();
+                        WaitHandle.WaitAny(waitHandles, timeoutMs);
                     }
                     catch
                     {
@@ -850,6 +950,8 @@ namespace Emby.Plugins.WatchTogether
             {
                 lock (_roomDispatchLock)
                 {
+                    _pendingRoomPolls.Clear();
+                    _queuedRoomPolls.Clear();
                     while (_activeRoomPolls.Count > 0) Monitor.Wait(_roomDispatchLock);
                 }
                 bool disposeResources;
@@ -915,6 +1017,12 @@ namespace Emby.Plugins.WatchTogether
             if (!_stopRequested)
             {
                 _stopRequested = true;
+                lock (_roomDispatchLock)
+                {
+                    _pendingRoomPolls.Clear();
+                    _queuedRoomPolls.Clear();
+                    Monitor.PulseAll(_roomDispatchLock);
+                }
                 // Transport callbacks can block or throw. Publish shutdown
                 // immediately, but never run those callbacks on this caller
                 // or under the engine lock. Repeated shutdown queues no work.
@@ -1068,7 +1176,20 @@ namespace Emby.Plugins.WatchTogether
                 {
                     try
                     {
-                        candidates = _snapshotProvider.GetSessionSnapshots()?.ToArray() ?? Array.Empty<SessionSnapshot>();
+                        IReadOnlyList<SessionSnapshot> rawSnapshots;
+                        if (!_snapshotProviderProtectionActive &&
+                            _snapshotProvider is SessionBridgeSnapshotProvider bridgeProvider)
+                        {
+                            rawSnapshots = bridgeProvider.GetSessionSnapshots(CollectJoinedUserIds(rooms, serverId));
+                        }
+                        else
+                        {
+                            rawSnapshots = _snapshotProvider.GetSessionSnapshots();
+                        }
+
+                        candidates = rawSnapshots == null
+                            ? Array.Empty<SessionSnapshot>()
+                            : rawSnapshots as SessionSnapshot[] ?? rawSnapshots.ToArray();
                         HandleSnapshotProviderSuccess(now);
                     }
                     catch (Exception ex)
@@ -1080,6 +1201,36 @@ namespace Emby.Plugins.WatchTogether
                 return new RoomObservation(sequence, now, clockStartedAt, options, serverId,
                     candidates, _snapshotFailureGeneration, _snapshotProtectionGeneration, _snapshotProviderProtectionActive);
             }
+        }
+
+        private static HashSet<string> CollectJoinedUserIds(IReadOnlyList<Room> rooms, string serverId)
+        {
+            var userIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < rooms.Count; i++)
+            {
+                var room = rooms[i];
+                if (room == null || !string.Equals(room.ServerId, serverId, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var joined = room.JoinedParticipantUserIds;
+                if (joined == null)
+                {
+                    continue;
+                }
+
+                for (int j = 0; j < joined.Count; j++)
+                {
+                    var userId = joined[j];
+                    if (!string.IsNullOrWhiteSpace(userId))
+                    {
+                        userIds.Add(userId);
+                    }
+                }
+            }
+
+            return userIds;
         }
 
         private void HandleSnapshotProviderFailure(DateTimeOffset now, Exception exception)
@@ -3716,7 +3867,9 @@ namespace Emby.Plugins.WatchTogether
                         (expectedStage.HasValue && runtime.Barrier?.Stage != expectedStage.Value))) return;
                     // Gate contention can outlive a session/item or capability
                     // change. Sample only after obtaining current room authority.
-                    var candidates = _snapshotProvider.GetSessionSnapshots();
+                    var candidates = _snapshotProvider is SessionBridgeSnapshotProvider notificationBridgeProvider
+                        ? notificationBridgeProvider.GetSessionSnapshots(room.JoinedParticipantUserIds)
+                        : _snapshotProvider.GetSessionSnapshots();
                     if (!isFresh() || token.IsCancellationRequested || _stopRequested) return;
                     now = _clock();
                     var selected = SessionSelector.SelectWithPreviousDiagnostics(
@@ -4408,6 +4561,7 @@ namespace Emby.Plugins.WatchTogether
                         _logger?.Info(
                             $"Room {room.Id}: anchor moved during barrier Seek; " +
                             "rebuilding barrier from the new anchor position");
+                        BarrierTick(runtime, room, snapshots, now);
                         return;
                     }
 
@@ -5145,6 +5299,7 @@ namespace Emby.Plugins.WatchTogether
                     // has not arrived. Rebuild the explicit Pause -> Seek ->
                     // confirmation -> Restore sequence from current snapshots.
                     StartBarrier(runtime, room, snapshots, now, winner.userId);
+                    BarrierTick(runtime, room, snapshots, now);
                     _logger?.Info(
                         $"Room {room.Id}: pause change while Seek is pending; rebuilding align barrier");
                     return;

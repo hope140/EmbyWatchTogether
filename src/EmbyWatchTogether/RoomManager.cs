@@ -67,6 +67,8 @@ namespace Emby.Plugins.WatchTogether
         private readonly Dictionary<string, RoomRuntime> _runtimes = new Dictionary<string, RoomRuntime>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, object> _roomGates = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
 
+        internal event Action RoomWakeRequested;
+
         /// <summary>
         /// Shared registry lock used by the manager and the sync engine for
         /// short-lived room lookup/revalidation. Runtime operations use the
@@ -126,6 +128,7 @@ namespace Emby.Plugins.WatchTogether
                 throw new ArgumentException("primaryUserId must be one of the participants", nameof(primaryUserId));
             }
 
+            Room room;
             lock (_lock)
             {
                 foreach (var member in members)
@@ -137,7 +140,7 @@ namespace Emby.Plugins.WatchTogether
                     }
                 }
 
-                var room = new Room(
+                room = new Room(
                     id: Guid.NewGuid().ToString("N"),
                     serverId: serverId,
                     serverUrl: serverUrl ?? string.Empty,
@@ -154,8 +157,10 @@ namespace Emby.Plugins.WatchTogether
                 _rooms[room.Id] = room;
                 _runtimes[room.Id] = new RoomRuntime();
                 _roomGates[room.Id] = new object();
-                return room;
             }
+
+            NotifyRoomWakeRequested();
+            return room;
         }
 
         /// <summary>
@@ -181,6 +186,7 @@ namespace Emby.Plugins.WatchTogether
             }
 
             var members = new[] { creatorUserId.Trim(), accepterUserId.Trim() };
+            Room room;
             lock (_lock)
             {
                 if (_rooms.Values.Any(r => members.Any(r.HasParticipant)))
@@ -188,7 +194,7 @@ namespace Emby.Plugins.WatchTogether
                     throw new InvalidOperationException("one or more users are already members of another room");
                 }
 
-                var room = new Room(
+                room = new Room(
                     id: Guid.NewGuid().ToString("N"),
                     serverId: serverId,
                     serverUrl: serverUrl ?? string.Empty,
@@ -204,8 +210,10 @@ namespace Emby.Plugins.WatchTogether
                 _rooms[room.Id] = room;
                 _runtimes[room.Id] = new RoomRuntime();
                 _roomGates[room.Id] = new object();
-                return room;
             }
+
+            NotifyRoomWakeRequested();
+            return room;
         }
 
         // Called only while holding _lock, through persistence and registration.
@@ -297,6 +305,17 @@ namespace Emby.Plugins.WatchTogether
             }
         }
 
+        public int RoomCount
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _rooms.Count;
+                }
+            }
+        }
+
         public IReadOnlyList<Room> ListRooms()
         {
             lock (_lock)
@@ -311,6 +330,23 @@ namespace Emby.Plugins.WatchTogether
             lock (_lock)
             {
                 return _rooms.Values.Any(room => room.HasParticipant(userId));
+            }
+        }
+
+        public bool IsUserInAnyJoinedRoom(string userId)
+        {
+            if (string.IsNullOrWhiteSpace(userId)) return false;
+            lock (_lock)
+            {
+                foreach (var room in _rooms.Values)
+                {
+                    if (room.IsJoined(userId))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
             }
         }
 
@@ -413,6 +449,7 @@ namespace Emby.Plugins.WatchTogether
             Func<string> currentServerIdProvider,
             DateTimeOffset now)
         {
+            ParticipantResyncResult result;
             using (var access = TryEnterRoom(roomId))
             {
                 if (access == null)
@@ -432,7 +469,7 @@ namespace Emby.Plugins.WatchTogether
                 }
 
                 var runtime = access.Runtime;
-                var result = new ParticipantResyncResult
+                result = new ParticipantResyncResult
                 {
                     RoomId = room.Id,
                     State = runtime.State,
@@ -483,8 +520,14 @@ namespace Emby.Plugins.WatchTogether
                     "resync", userId, null, "accepted", null, null, now);
                 result.Status = "accepted";
                 result.State = runtime.State;
-                return result;
             }
+
+            if (string.Equals(result.Status, "accepted", StringComparison.Ordinal))
+            {
+                NotifyRoomWakeRequested();
+            }
+
+            return result;
         }
 
         public ParticipantStateChangeResult LeaveParticipantResult(string roomId, string userId)
@@ -494,6 +537,7 @@ namespace Emby.Plugins.WatchTogether
 
         public ParticipantStateChangeResult SetParticipantJoinedResult(string roomId, string userId, bool joined)
         {
+            ParticipantStateChangeResult result;
             using (var access = TryEnterRoom(roomId))
             {
                 if (access == null || !access.Room.HasParticipant(userId))
@@ -505,7 +549,7 @@ namespace Emby.Plugins.WatchTogether
                 {
                     var room = access.Room;
                     var runtime = access.Runtime;
-                    var result = new ParticipantStateChangeResult
+                    result = new ParticipantStateChangeResult
                     {
                         RoomId = room.Id,
                         UserId = userId,
@@ -553,9 +597,15 @@ namespace Emby.Plugins.WatchTogether
                     }
 
                     runtime.ResetToWaiting();
-                    return result;
                 }
             }
+
+            if (result.Changed && joined)
+            {
+                NotifyRoomWakeRequested();
+            }
+
+            return result;
         }
 
         /// <summary>
@@ -604,6 +654,8 @@ namespace Emby.Plugins.WatchTogether
                 throw new ArgumentException($"unknown room action: {action}", nameof(action));
             }
 
+            RoomActionResult result;
+            bool shouldWake = false;
             using (var access = TryEnterRoom(roomId))
             {
                 if (access == null)
@@ -650,113 +702,141 @@ namespace Emby.Plugins.WatchTogether
                         runtime.ResetToWaiting();
                         runtime.RecordDiagnosticEvent(
                             "resync", null, null, "success", null, null, now);
-                        return new RoomActionResult { RoomId = roomId, State = runtime.State };
+                        result = new RoomActionResult { RoomId = roomId, State = runtime.State };
+                        shouldWake = true;
                     }
                 }
-
-                // A manual pause/resume must never replace an in-flight
-                // synchronization sequence. Perform the complete conflict
-                // check while the room gate is held, before any external
-                // command can be issued or Pending state can be changed.
-                if (runtime.Barrier != null ||
-                    runtime.Handoff != null ||
-                    HasJoinedParticipantPending(room, runtime))
+                else
                 {
-                    return new RoomActionResult
+                    // A manual pause/resume must never replace an in-flight
+                    // synchronization sequence. Perform the complete conflict
+                    // check while the room gate is held, before any external
+                    // command can be issued or Pending state can be changed.
+                    if (runtime.Barrier != null ||
+                        runtime.Handoff != null ||
+                        HasJoinedParticipantPending(room, runtime))
                     {
-                        RoomId = roomId,
-                        State = runtime.State,
-                        Command = command,
-                        Error = RoomActionConflictError,
-                    };
-                }
-
-                var issued = new List<string>();
-                string operationError = null;
-                var joinedUsers = room.JoinedParticipantUserIds.ToList();
-                foreach (var user in joinedUsers)
-                {
-                    if (!room.IsJoined(user))
-                    {
-                        continue;
-                    }
-
-                    var currentSnapshots = snapshotProvider == null
-                        ? snapshots
-                        : snapshotProvider(room, runtime);
-                    if (currentSnapshots == null ||
-                        !currentSnapshots.TryGetValue(user, out var snapshot) ||
-                        snapshot == null || !snapshot.Online)
-                    {
-                        continue;
-                    }
-
-                    if (!IsCurrentRoom(room) || !room.IsJoined(user) ||
-                        (currentServerIdProvider != null &&
-                         !IsSameServer(room.ServerId, currentServerIdProvider())))
-                    {
-                        break;
-                    }
-
-                    if (issuer == null)
-                    {
-                        continue;
-                    }
-
-                    var issuedAt = commandClock?.Invoke() ?? now;
-                    PlaybackCommandTiming timing = null;
-                    string error;
-                    bool accepted;
-                    if (commandClock != null && issuer is SessionBridgeCommandIssuer bridgeIssuer)
-                    {
-                        timing = new PlaybackCommandTiming(commandClock);
-                        accepted = bridgeIssuer.TryIssue(roomId, room.AdminUserId, user, snapshot, command,
-                            positionTicks: null, issuedAt, out error, timing);
-                    }
-                    else
-                    {
-                        accepted = issuer.TryIssue(roomId, room.AdminUserId, user, snapshot, command,
-                            positionTicks: null, issuedAt, out error);
-                    }
-
-                    if (accepted)
-                    {
-                        issuedAt = timing?.StartedAtUtc ?? issuedAt;
-                        lock (_lock)
+                        return new RoomActionResult
                         {
-                            if (IsCurrentRoom(room) && room.IsJoined(user))
+                            RoomId = roomId,
+                            State = runtime.State,
+                            Command = command,
+                            Error = RoomActionConflictError,
+                        };
+                    }
+
+                    var issued = new List<string>();
+                    string operationError = null;
+                    var joinedUsers = room.JoinedParticipantUserIds.ToList();
+                    foreach (var user in joinedUsers)
+                    {
+                        if (!room.IsJoined(user))
+                        {
+                            continue;
+                        }
+
+                        var currentSnapshots = snapshotProvider == null
+                            ? snapshots
+                            : snapshotProvider(room, runtime);
+                        if (currentSnapshots == null ||
+                            !currentSnapshots.TryGetValue(user, out var snapshot) ||
+                            snapshot == null || !snapshot.Online)
+                        {
+                            continue;
+                        }
+
+                        if (!IsCurrentRoom(room) || !room.IsJoined(user) ||
+                            (currentServerIdProvider != null &&
+                             !IsSameServer(room.ServerId, currentServerIdProvider())))
+                        {
+                            break;
+                        }
+
+                        if (issuer == null)
+                        {
+                            continue;
+                        }
+
+                        var issuedAt = commandClock?.Invoke() ?? now;
+                        PlaybackCommandTiming timing = null;
+                        string error;
+                        bool accepted;
+                        if (commandClock != null && issuer is SessionBridgeCommandIssuer bridgeIssuer)
+                        {
+                            timing = new PlaybackCommandTiming(commandClock);
+                            accepted = bridgeIssuer.TryIssue(roomId, room.AdminUserId, user, snapshot, command,
+                                positionTicks: null, issuedAt, out error, timing);
+                        }
+                        else
+                        {
+                            accepted = issuer.TryIssue(roomId, room.AdminUserId, user, snapshot, command,
+                                positionTicks: null, issuedAt, out error);
+                        }
+
+                        if (accepted)
+                        {
+                            issuedAt = timing?.StartedAtUtc ?? issuedAt;
+                            lock (_lock)
                             {
-                                runtime.Pending[user] = PendingCommand.ForPlayback(
-                                    snapshot, user, command, positionTicks: null, issuedAt, isManual: true);
-                                runtime.ManualCommandObservationFloor = Interlocked.Read(ref _observationSequence);
-                                runtime.RecordDiagnosticEvent(
-                                    "manual_action", user, command, "pending", null, null, issuedAt);
+                                if (IsCurrentRoom(room) && room.IsJoined(user))
+                                {
+                                    runtime.Pending[user] = PendingCommand.ForPlayback(
+                                        snapshot, user, command, positionTicks: null, issuedAt, isManual: true);
+                                    runtime.ManualCommandObservationFloor = Interlocked.Read(ref _observationSequence);
+                                    runtime.RecordDiagnosticEvent(
+                                        "manual_action", user, command, "pending", null, null, issuedAt);
+                                }
+                                issued.Add(user);
                             }
-                            issued.Add(user);
                         }
-                    }
-                    else
-                    {
-                        lock (_lock)
+                        else
                         {
-                            operationError = $"{command} command failed: {error}";
-                            runtime.RecordDiagnosticEvent(
-                                "manual_action", user, command, "failed", null, null, now);
+                            lock (_lock)
+                            {
+                                operationError = $"{command} command failed: {error}";
+                                runtime.RecordDiagnosticEvent(
+                                    "manual_action", user, command, "failed", null, null, now);
+                            }
                         }
                     }
-                }
 
-                lock (_lock)
-                {
-                    return new RoomActionResult
+                    lock (_lock)
                     {
-                        RoomId = roomId,
-                        State = runtime.State,
-                        Command = command,
-                        Users = issued,
-                        Error = operationError,
-                    };
+                        result = new RoomActionResult
+                        {
+                            RoomId = roomId,
+                            State = runtime.State,
+                            Command = command,
+                            Users = issued,
+                            Error = operationError,
+                        };
+                    }
                 }
+            }
+
+            if (shouldWake)
+            {
+                NotifyRoomWakeRequested();
+            }
+
+            return result;
+        }
+
+        private void NotifyRoomWakeRequested()
+        {
+            var handler = RoomWakeRequested;
+            if (handler == null)
+            {
+                return;
+            }
+
+            try
+            {
+                handler();
+            }
+            catch
+            {
+                // Wake notifications are best effort and must not fail room mutations.
             }
         }
 

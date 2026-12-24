@@ -351,16 +351,53 @@ namespace Emby.Plugins.WatchTogether
             bridge.CapabilitiesChanged -= OnCapabilitiesChanged;
         }
 
-        private void OnPlaybackStart(object sender, EventArgs e) => _syncEngine?.RequestImmediatePoll();
+        private void OnPlaybackStart(object sender, EventArgs e) =>
+            RequestImmediatePollIfRelevant((e as PlaybackProgressEventArgs)?.Session, allowEmptyUserId: false);
 
-        private void OnPlaybackProgress(object sender, EventArgs e) => _syncEngine?.RequestImmediatePoll();
+        private void OnPlaybackProgress(object sender, EventArgs e) =>
+            RequestImmediatePollIfRelevant((e as PlaybackProgressEventArgs)?.Session, allowEmptyUserId: false);
 
-        private void OnPlaybackStopped(object sender, PlaybackStopEventArgs e) => _syncEngine?.RequestImmediatePoll();
+        private void OnPlaybackStopped(object sender, PlaybackStopEventArgs e) =>
+            RequestImmediatePollIfRelevant(e?.Session, allowEmptyUserId: false);
 
-        private void OnSessionStarted(object sender, SessionEventArgs e) => _syncEngine?.RequestImmediatePoll();
+        private void OnSessionStarted(object sender, SessionEventArgs e) =>
+            RequestImmediatePollIfRelevant(e?.SessionInfo, allowEmptyUserId: false);
 
-        private void OnSessionEnded(object sender, SessionEventArgs e) => _syncEngine?.RequestImmediatePoll();
+        private void OnSessionEnded(object sender, SessionEventArgs e) =>
+            RequestImmediatePollIfRelevant(e?.SessionInfo, allowEmptyUserId: true);
 
-        private void OnCapabilitiesChanged(object sender, SessionEventArgs e) => _syncEngine?.RequestImmediatePoll();
+        private void OnCapabilitiesChanged(object sender, SessionEventArgs e) =>
+            RequestImmediatePollIfRelevant(e?.SessionInfo, allowEmptyUserId: false);
+
+        private void RequestImmediatePollIfRelevant(SessionInfo session, bool allowEmptyUserId)
+        {
+            var rooms = _rooms;
+            var syncEngine = _syncEngine;
+            if (rooms == null || syncEngine == null || rooms.RoomCount == 0)
+            {
+                return;
+            }
+
+            if (session == null)
+            {
+                syncEngine.RequestImmediatePoll();
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(session.UserId))
+            {
+                if (allowEmptyUserId)
+                {
+                    syncEngine.RequestImmediatePoll();
+                }
+
+                return;
+            }
+
+            if (rooms.IsUserInAnyJoinedRoom(session.UserId))
+            {
+                syncEngine.RequestImmediatePoll();
+            }
+        }
     }
 }

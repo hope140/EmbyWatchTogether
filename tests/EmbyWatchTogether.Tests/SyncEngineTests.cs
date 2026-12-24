@@ -1497,6 +1497,7 @@ namespace Emby.Plugins.WatchTogether.Tests
             _clock.Advance(1);
             engine.PollOnce(_clock.Now); // Seek fails and enters cooldown
 
+            int issuedBeforeJump = _issuer.Issued.Count;
             SetCandidates(
                 Snapshot("s1", "u1", paused: true, position: 1729 * SessionSnapshot.TicksPerSecond),
                 Snapshot("s2", "u2", paused: true, position: 0));
@@ -1505,8 +1506,13 @@ namespace Emby.Plugins.WatchTogether.Tests
 
             var runtime = _rooms.GetRuntime(room.Id);
             Assert.Equal(RoomState.Barrier, runtime.State);
-            Assert.Equal(BarrierStage.Pause, runtime.Barrier.Stage);
+            Assert.Equal(BarrierStage.Seek, runtime.Barrier.Stage);
             Assert.Equal(1729 * SessionSnapshot.TicksPerSecond, runtime.Barrier.PrimaryPositionTicks);
+            Assert.Contains(
+                _issuer.Issued.Skip(issuedBeforeJump),
+                issued => issued.userId == "u2" &&
+                          issued.command == RemoteCommands.Seek &&
+                          issued.positionTicks == 1729 * SessionSnapshot.TicksPerSecond);
             Assert.DoesNotContain(_issuer.Issued, issued => issued.command == RemoteCommands.Unpause);
 
             _clock.Advance(1);
@@ -1545,6 +1551,7 @@ namespace Emby.Plugins.WatchTogether.Tests
             Assert.Contains(_issuer.Issued, issued =>
                 issued.userId == "u1" && issued.command == RemoteCommands.Pause);
 
+            int issuedBeforePromotion = _issuer.Issued.Count;
             SetCandidates(
                 Snapshot("s1", "u1", paused: true, position: 1729 * SessionSnapshot.TicksPerSecond),
                 Snapshot("s2", "u2", paused: true, position: 10 * SessionSnapshot.TicksPerSecond));
@@ -1552,25 +1559,21 @@ namespace Emby.Plugins.WatchTogether.Tests
             engine.PollOnce(_clock.Now);
 
             Assert.Equal(RoomState.Barrier, runtime.State);
-            Assert.Equal(BarrierStage.Pause, runtime.Barrier.Stage);
+            Assert.Equal(BarrierStage.Seek, runtime.Barrier.Stage);
             Assert.Equal(1729 * SessionSnapshot.TicksPerSecond, runtime.Barrier.PrimaryPositionTicks);
             Assert.Null(runtime.Barrier.AnchorPositionCandidateTicks);
+            Assert.Contains(
+                _issuer.Issued.Skip(issuedBeforePromotion),
+                issued => issued.userId == "u2" &&
+                          issued.command == RemoteCommands.Seek &&
+                          issued.positionTicks == 1729 * SessionSnapshot.TicksPerSecond);
             Assert.DoesNotContain(_issuer.Issued, issued => issued.command == RemoteCommands.Unpause);
-
-            _clock.Advance(1);
-            engine.PollOnce(_clock.Now); // new barrier issues Pause as its hold
-            _clock.Advance(1);
-            engine.PollOnce(_clock.Now); // both Pause commands acknowledge; enter Seek
-            _clock.Advance(1);
-            engine.PollOnce(_clock.Now); // seek follower to the promoted target
 
             SetCandidates(
                 Snapshot("s1", "u1", paused: true, position: 1729 * SessionSnapshot.TicksPerSecond),
                 Snapshot("s2", "u2", paused: true, position: 1729 * SessionSnapshot.TicksPerSecond));
             _clock.Advance(1);
-            engine.PollOnce(_clock.Now); // Seek acknowledges; enter Restore
-            _clock.Advance(1);
-            engine.PollOnce(_clock.Now); // intended playing state issues Unpause
+            engine.PollOnce(_clock.Now); // Seek acknowledges; Restore issues Unpause
             Assert.Contains(_issuer.Issued, issued => issued.command == RemoteCommands.Unpause);
 
             SetCandidates(
@@ -1613,14 +1616,21 @@ namespace Emby.Plugins.WatchTogether.Tests
             var runtime = _rooms.GetRuntime(room.Id);
             Assert.Equal(1732 * SessionSnapshot.TicksPerSecond, runtime.Barrier.AnchorPositionCandidateTicks);
 
+            int issuedBeforePromotion = _issuer.Issued.Count;
             SetCandidates(
                 Snapshot("s1", "u1", paused: true, position: 1732 * SessionSnapshot.TicksPerSecond),
                 Snapshot("s2", "u2", paused: true, position: 10 * SessionSnapshot.TicksPerSecond));
             _clock.Advance(1);
             engine.PollOnce(_clock.Now);
 
-            Assert.Equal(BarrierStage.Pause, runtime.Barrier.Stage);
+            Assert.Equal(BarrierStage.Seek, runtime.Barrier.Stage);
             Assert.Equal(1732 * SessionSnapshot.TicksPerSecond, runtime.Barrier.PrimaryPositionTicks);
+            Assert.Contains(
+                _issuer.Issued.Skip(issuedBeforePromotion),
+                issued => issued.userId == "u2" &&
+                          issued.command == RemoteCommands.Seek &&
+                          issued.positionTicks == 1732 * SessionSnapshot.TicksPerSecond);
+            Assert.DoesNotContain(_issuer.Issued, issued => issued.command == RemoteCommands.Unpause);
         }
 
         [Fact]
@@ -1639,37 +1649,31 @@ namespace Emby.Plugins.WatchTogether.Tests
             _clock.Advance(1);
             engine.PollOnce(_clock.Now); // enter Seek
 
+            int issuedBeforeRebuild = _issuer.Issued.Count;
             SetCandidates(
                 Snapshot("s1", "u1", paused: true, position: 1729 * SessionSnapshot.TicksPerSecond),
                 Snapshot("s2", "u2", paused: true, position: 10 * SessionSnapshot.TicksPerSecond));
             _clock.Advance(1);
-            engine.PollOnce(_clock.Now); // rebuild from paused anchor seek
+            engine.PollOnce(_clock.Now); // rebuild from paused anchor seek and advance into Seek
 
             var runtime = _rooms.GetRuntime(room.Id);
-            Assert.Equal(BarrierStage.Pause, runtime.Barrier.Stage);
+            Assert.Equal(BarrierStage.Seek, runtime.Barrier.Stage);
             Assert.True(runtime.Barrier.PrimaryPaused);
             Assert.Equal(1729 * SessionSnapshot.TicksPerSecond, runtime.Barrier.PrimaryPositionTicks);
-
-            _clock.Advance(1);
-            engine.PollOnce(_clock.Now); // new barrier issues Pause hold
-            _clock.Advance(1);
-            engine.PollOnce(_clock.Now); // Pause acknowledgement enters Seek
-            _clock.Advance(1);
-            engine.PollOnce(_clock.Now); // seek follower
+            Assert.Contains(
+                _issuer.Issued.Skip(issuedBeforeRebuild),
+                issued => issued.userId == "u2" &&
+                          issued.command == RemoteCommands.Seek &&
+                          issued.positionTicks == 1729 * SessionSnapshot.TicksPerSecond);
+            Assert.DoesNotContain(_issuer.Issued, issued => issued.command == RemoteCommands.Unpause);
 
             SetCandidates(
                 Snapshot("s1", "u1", paused: true, position: 1729 * SessionSnapshot.TicksPerSecond),
                 Snapshot("s2", "u2", paused: true, position: 1729 * SessionSnapshot.TicksPerSecond));
             _clock.Advance(1);
-            engine.PollOnce(_clock.Now); // Seek acknowledgement enters Restore
-            _clock.Advance(1);
-            engine.PollOnce(_clock.Now); // Restore keeps both paused
+            engine.PollOnce(_clock.Now); // Seek acknowledgement enters Restore and completes Watching
             Assert.DoesNotContain(_issuer.Issued, issued => issued.command == RemoteCommands.Unpause);
-
-            _clock.Advance(1);
-            engine.PollOnce(_clock.Now);
-            var result = engine.PollOnce(_clock.Now).Single();
-            Assert.Equal(RoomState.Watching, result.State);
+            Assert.Equal(RoomState.Watching, runtime.State);
         }
 
         [Fact]
@@ -5124,7 +5128,8 @@ namespace Emby.Plugins.WatchTogether.Tests
             int issuedBeforeAnchorResume = _issuer.Issued.Count;
 
             // The anchor resumes while the follower's Seek is still pending.
-            // The resume must not overwrite that Pending Seek with Unpause.
+            // The resume must not overwrite that Pending Seek with Unpause, and
+            // the rebuilt barrier must pause the resumed anchor in the same poll.
             SetCandidates(
                 Snapshot("s1", "u1", paused: false, position: 52 * SessionSnapshot.TicksPerSecond),
                 Snapshot("s2", "u2", paused: true, position: 59 * SessionSnapshot.TicksPerSecond));
@@ -5132,7 +5137,12 @@ namespace Emby.Plugins.WatchTogether.Tests
             var rebuilt = engine.PollOnce(_clock.Now).Single();
 
             Assert.Equal(RoomState.Barrier, rebuilt.State);
+            Assert.Equal(BarrierStage.Pause, runtime.Barrier.Stage);
             Assert.Equal("u1", runtime.Barrier.AnchorUserId);
+            Assert.Equal(RemoteCommands.Pause, runtime.Pending["u1"].Command);
+            Assert.Contains(
+                _issuer.Issued.Skip(issuedBeforeAnchorResume),
+                issued => issued.userId == "u1" && issued.command == RemoteCommands.Pause);
             Assert.DoesNotContain(
                 _issuer.Issued.Skip(issuedBeforeAnchorResume),
                 issued => issued.command == RemoteCommands.Unpause);
@@ -5143,21 +5153,21 @@ namespace Emby.Plugins.WatchTogether.Tests
                 Snapshot("s1", "u1", paused: true, position: 52 * SessionSnapshot.TicksPerSecond),
                 Snapshot("s2", "u2", paused: true, position: 59 * SessionSnapshot.TicksPerSecond));
             _clock.Advance(1);
-            engine.PollOnce(_clock.Now); // rebuilt barrier issues Pause
-            _clock.Advance(1);
-            engine.PollOnce(_clock.Now); // Pause acknowledgement enters Seek
-            _clock.Advance(1);
-            engine.PollOnce(_clock.Now); // Seek is issued
+            engine.PollOnce(_clock.Now); // Pause acknowledgement enters Seek and issues Seek
+            Assert.Equal(BarrierStage.Seek, runtime.Barrier.Stage);
             Assert.Equal(RemoteCommands.Seek, runtime.Pending["u2"].Command);
+            Assert.DoesNotContain(
+                _issuer.Issued.Skip(issuedBeforeAnchorResume),
+                issued => issued.command == RemoteCommands.Unpause);
 
             SetCandidates(
                 Snapshot("s1", "u1", paused: true, position: 52 * SessionSnapshot.TicksPerSecond),
                 Snapshot("s2", "u2", paused: true, position: 52 * SessionSnapshot.TicksPerSecond));
             _clock.Advance(1);
-            engine.PollOnce(_clock.Now); // Seek acknowledgement enters Restore
-            _clock.Advance(1);
-            engine.PollOnce(_clock.Now); // Restore issues Unpause
-            Assert.Contains(_issuer.Issued, issued => issued.command == RemoteCommands.Unpause);
+            engine.PollOnce(_clock.Now); // Seek acknowledgement enters Restore and issues Unpause
+            Assert.Contains(
+                _issuer.Issued.Skip(issuedBeforeAnchorResume),
+                issued => issued.command == RemoteCommands.Unpause);
 
             SetCandidates(
                 Snapshot("s1", "u1", paused: false, position: 52 * SessionSnapshot.TicksPerSecond),
@@ -7155,6 +7165,106 @@ namespace Emby.Plugins.WatchTogether.Tests
             engine.PollOnce(_clock.Now);
             Assert.False(_rooms.GetRuntime(room.Id).Barrier.PrimaryPaused);
             Assert.Equal(2, _issuer.Issued.Count);
+        }
+
+        [Fact]
+        public async Task BuiltInSnapshotProvider_IgnoresUnrelatedUserSessionTransitions()
+        {
+            var room = CreateRoom();
+            var roomController = new Mock<ISessionController>();
+            roomController.SetupGet(c => c.SupportsMediaControl).Returns(true);
+            var unrelatedController = new Mock<ISessionController>();
+            unrelatedController.SetupGet(c => c.SupportsMediaControl).Returns(true);
+
+            var manager = new Mock<ISessionManager>();
+
+            SessionInfo BuildSession(string sessionId, string userId, ISessionController controller, string itemId, long positionTicks, bool paused, out PlaySessionInfo playback)
+            {
+                var session = new SessionInfo(manager.Object, Mock.Of<ILogger>())
+                {
+                    Id = sessionId,
+                    UserId = userId,
+                    LastActivityDate = _clock.Now.UtcDateTime,
+                    Capabilities = new ClientCapabilities
+                    {
+                        SupportsMediaControl = true,
+                        SupportedCommands = new[] { "Pause", "Unpause", "Seek", "DisplayMessage" },
+                    },
+                    SessionControllers = new[] { controller },
+                };
+                playback = session.GetOrAddPlaySessionInfo(new MediaBrowser.Model.Session.PlaybackProgressInfo
+                {
+                    PlaySessionId = sessionId + "-play",
+                    Item = new MediaBrowser.Model.Dto.BaseItemDto
+                    {
+                        Id = itemId,
+                        RunTimeTicks = 100 * SessionSnapshot.TicksPerSecond,
+                    },
+                    PositionTicks = positionTicks,
+                    IsPaused = paused,
+                    PlaybackRate = 1.0,
+                    MediaSourceId = "m1",
+                });
+                return session;
+            }
+
+            var s1 = BuildSession("s1", "u1", roomController.Object, "i1", 40 * SessionSnapshot.TicksPerSecond, paused: false, out var p1);
+            var s2 = BuildSession("s2", "u2", roomController.Object, "i1", 40 * SessionSnapshot.TicksPerSecond, paused: false, out var p2);
+            var bystander = BuildSession("s-other", "bystander", unrelatedController.Object, "other-item", 10 * SessionSnapshot.TicksPerSecond, paused: false, out var pOther);
+
+            manager.Setup(m => m.Sessions).Returns(() => new List<SessionInfo> { s1, s2, bystander });
+
+            using var bridge = new SessionBridge(manager.Object);
+            var provider = new SessionBridgeSnapshotProvider(bridge);
+            using var engine = new SyncEngine(
+                _rooms,
+                provider,
+                _issuer,
+                () => "server-1",
+                () => _clock.Now,
+                messageIssuer: _messageIssuer,
+                notifyOnSyncActions: true);
+
+            // Poll 1: enter Barrier -> Pause
+            engine.PollOnce(_clock.Now);
+            p1.PlayState.IsPaused = true;
+            p2.PlayState.IsPaused = true;
+            // Bystander transitions item and pauses while room syncs.
+            pOther.NowPlayingItem = new MediaBrowser.Model.Dto.BaseItemDto
+            {
+                Id = "other-item-2",
+                RunTimeTicks = 100 * SessionSnapshot.TicksPerSecond,
+            };
+            pOther.PlayState.IsPaused = true;
+            pOther.PlayState.PositionTicks = 90 * SessionSnapshot.TicksPerSecond;
+
+            _clock.Advance(1);
+            s1.LastActivityDate = _clock.Now.UtcDateTime;
+            s2.LastActivityDate = _clock.Now.UtcDateTime;
+            bystander.LastActivityDate = _clock.Now.UtcDateTime;
+            engine.PollOnce(_clock.Now); // Pause ACK -> Seek (aligned) -> Restore -> Unpause
+
+            p1.PlayState.IsPaused = false;
+            p2.PlayState.IsPaused = false;
+            // Bystander stops playback completely.
+            pOther.NowPlayingItem = null;
+            pOther.PlayState = new PlayerStateInfo();
+
+            _clock.Advance(1);
+            s1.LastActivityDate = _clock.Now.UtcDateTime;
+            s2.LastActivityDate = _clock.Now.UtcDateTime;
+            bystander.LastActivityDate = _clock.Now.UtcDateTime;
+            var result = engine.PollOnce(_clock.Now).Single();
+
+            Assert.Equal(RoomState.Watching, result.State);
+            var notificationsIdle = (Task)typeof(SyncEngine)
+                .GetProperty("NotificationsIdle", BindingFlags.NonPublic | BindingFlags.Instance)
+                .GetValue(engine);
+            await notificationsIdle.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(2, _messageIssuer.Issued.Count);
+            Assert.DoesNotContain(_issuer.Issued, i => i.userId == "bystander");
+            roomController.VerifyGet(c => c.SupportsMediaControl, Times.AtLeastOnce);
+            unrelatedController.VerifyGet(c => c.SupportsMediaControl, Times.Never);
         }
 
 
