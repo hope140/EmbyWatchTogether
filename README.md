@@ -11,7 +11,7 @@
 | 通道 | 下载 | 适合谁 |
 | --- | --- | --- |
 | 正式版 | [v1.8.1.0](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.0) · [说明](docs/releases/v1.8.1.0.md) | 首次安装、日常使用 |
-| 测试版 | [v1.8.1.7](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.7) · [说明](docs/releases/v1.8.1.7.md) | 完善起播位置就绪超时、暂停对齐目标与不可用状态清理，需手动更新 |
+| 测试版 | [v1.8.1.8](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.8) · [说明](docs/releases/v1.8.1.8.md) | 优化多房间调度、按需唤醒、长时运行内存与诊断准确性，需手动更新 |
 
 ## 安装
 

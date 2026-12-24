@@ -11,7 +11,7 @@ Watch together with another person on the same Emby Server using separate accoun
 | Channel | Download | For whom |
 | --- | --- | --- |
 | Stable | [v1.8.1.0](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.0) · [notes](docs/releases/v1.8.1.0.md) | First installs and everyday use |
-| Beta | [v1.8.1.7](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.7) · [notes](docs/releases/v1.8.1.7.md) | Adds a bounded readiness timeout for missing initial positions, uses settled pause-align targets, and cleans up unavailable room state. Manual updates only. |
+| Beta | [v1.8.1.8](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.8) · [notes](docs/releases/v1.8.1.8.md) | Improves multi-room scheduling, targeted wakeups, long-running memory bounds, and diagnostic accuracy. Manual updates only. |
 
 ## Install
 
