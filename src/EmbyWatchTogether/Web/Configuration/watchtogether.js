@@ -250,8 +250,27 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         "正在接受邀请…": "Accepting invitation…",
         "邀请接受失败：": "Invitation acceptance failed:",
         "保存中…": "Saving…",
+        "保存 Token": "Save Token",
         "清除中…": "Clearing…",
+        "清除 Token": "Clear Token",
+        "正在读取 Token 状态…": "Reading token status…",
+        "Token 已配置。": "Token has been configured.",
+        "尚未配置 Token。": "Token has not been configured yet.",
+        "只有管理员可以查看和修改 Token。": "Only administrators can view and modify Token.",
+        "Token 状态读取失败，可尝试清除后重新配置。": "Token status reading failed, try clearing and reconfiguring.",
+        "请输入 GitHub Token。": "Please enter your GitHub Token.",
+        "正在保存 Token…": "Saving Token…",
+        "Token 未配置。": "Token is not configured.",
+        "Token 已保存": "Token saved",
+        "保存被拒绝：只有管理员可以修改 Token。": "Save refused: Only administrators can modify the Token.",
+        "Token 保存失败，请稍后重试。": "Token saving failed, please try again later.",
+        "清除 Token？beta 查询将改用匿名 API。": "Clear Token? Beta queries will use the anonymous API instead.",
         "清除": "Clear",
+        "正在清除 Token…": "Clearing Token…",
+        "Token 仍已配置。": "Token is still configured.",
+        "Token 已清除": "Token has been cleared",
+        "清除被拒绝：只有管理员可以修改 Token。": "Clear denied: Only administrators can modify the token.",
+        "Token 清除失败，请稍后重试。": "Token clearing failed, please try again later.",
         "一起看页面": "Watch Together",
         "创建房间后，两位参与者打开同一视频，播放、暂停和进度会自动同步。": "After creating a room, two participants open the same video and play, pause, and progress are automatically synchronized.",
         "创建与邀请": "Create & invite",
@@ -286,16 +305,24 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         "停止或退出视频时发送文字提示": "Send text reminder when stopping or exiting video",
         "同步操作时发送文字提示": "Send text prompts during synchronization operations",
         "显示房间操作与同步结果提示；停止提示单独设置。": "Display room operation and synchronization result prompts; stop prompts can be set individually.",
+        "更新通道": "Update channel",
+        "正式版 / stable": "Stable",
+        "测试版 / beta": "Beta",
+        "自动检查并安装所选通道的新版本；测试版通道也接收正式版。": "Automatically checks for and installs new versions of selected channels; beta channels also receive official versions.",
         "保存设置": "Save settings",
         "正在读取配置…": "Reading settings…",
         "可选": "Optional",
         "测试版更新检查遇到 GitHub 请求限制时可填写。": "Optional: use a token if beta update checks hit GitHub rate limits.",
+        "输入新的 GitHub Token": "Enter new GitHub Token",
+        "粘贴需要保存的 Token": "Paste the Token that needs to be saved",
+        "如何获取 Token": "How to get Token",
         "在": "At",
         "创建 fine-grained token，设置有效期，仅授予读取公开仓库的权限。保存后不回显。": "create a fine-grained token with an expiration date and permission only to read public repositories. The token is not shown after saving.",
         "关于插件": "About plug-ins",
         "当前版本：": "Current version:",
         "打开 GitHub 项目": "Open GitHub project",
         "GitHub 项目": "GitHub projects",
+        "在 Emby 计划任务的“Watch Together → Update Plugin”中调整检查时间或手动运行。安装后重启 Emby 生效。": "In Emby Scheduled Tasks, adjust the schedule or run Watch Together → Update Plugin manually. Restart Emby after installation.",
         "邀请": "Invite",
         "我的房间": "My rooms",
         "加入房间后，与另一位参与者打开同一视频。": "After joining, both participants should open the same video.",
@@ -697,8 +724,27 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         "正在接受邀请…": "正在接受邀請…",
         "邀请接受失败：": "邀請接受失敗：",
         "保存中…": "儲存中…",
+        "保存 Token": "儲存 Token",
         "清除中…": "清除中…",
+        "清除 Token": "清除 Token",
+        "正在读取 Token 状态…": "正在讀取 Token 狀態…",
+        "Token 已配置。": "Token 已配置。",
+        "尚未配置 Token。": "尚未配置 Token。",
+        "只有管理员可以查看和修改 Token。": "只有管理員可以檢視和修改 Token。",
+        "Token 状态读取失败，可尝试清除后重新配置。": "Token 狀態讀取失敗，可嘗試清除後重新配置。",
+        "请输入 GitHub Token。": "請輸入 GitHub Token。",
+        "正在保存 Token…": "正在儲存 Token…",
+        "Token 未配置。": "Token 未配置。",
+        "Token 已保存": "Token 已儲存",
+        "保存被拒绝：只有管理员可以修改 Token。": "儲存被拒絕：只有管理員可以修改 Token。",
+        "Token 保存失败，请稍后重试。": "Token 儲存失敗，請稍後重試。",
+        "清除 Token？beta 查询将改用匿名 API。": "清除 Token？beta 查詢將改用匿名 API。",
         "清除": "清除",
+        "正在清除 Token…": "正在清除 Token…",
+        "Token 仍已配置。": "Token 仍已配置。",
+        "Token 已清除": "Token 已清除",
+        "清除被拒绝：只有管理员可以修改 Token。": "清除被拒絕：只有管理員可以修改 Token。",
+        "Token 清除失败，请稍后重试。": "Token 清除失敗，請稍後重試。",
         "一起看页面": "一起看頁面",
         "创建房间后，两位参与者打开同一视频，播放、暂停和进度会自动同步。": "建立房間後，兩位參與者開啟同一影片，播放、暫停和進度會自動同步。",
         "创建与邀请": "建立與邀請",
@@ -733,16 +779,24 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         "停止或退出视频时发送文字提示": "停止或退出影片時傳送文字提示",
         "同步操作时发送文字提示": "同步操作時傳送文字提示",
         "显示房间操作与同步结果提示；停止提示单独设置。": "顯示房間操作與同步結果提示；停止提示單獨設定。",
+        "更新通道": "更新通道",
+        "正式版 / stable": "正式版 / stable",
+        "测试版 / beta": "測試版 / beta",
+        "自动检查并安装所选通道的新版本；测试版通道也接收正式版。": "自動檢查並安裝所選通道的新版本；測試版通道也接收正式版。",
         "保存设置": "儲存設定",
         "正在读取配置…": "正在讀取配置…",
         "可选": "可選",
         "测试版更新检查遇到 GitHub 请求限制时可填写。": "測試版更新檢查遇到 GitHub 請求限制時可填寫。",
+        "输入新的 GitHub Token": "輸入新的 GitHub Token",
+        "粘贴需要保存的 Token": "貼上需要儲存的 Token",
+        "如何获取 Token": "如何獲取 Token",
         "在": "在",
         "创建 fine-grained token，设置有效期，仅授予读取公开仓库的权限。保存后不回显。": "建立 fine-grained token，設定有效期，僅授予讀取公開倉庫的權限。儲存後不回顯。",
         "关于插件": "關於外掛",
         "当前版本：": "當前版本：",
         "打开 GitHub 项目": "開啟 GitHub 專案",
         "GitHub 项目": "GitHub 專案",
+        "在 Emby 计划任务的“Watch Together → Update Plugin”中调整检查时间或手动运行。安装后重启 Emby 生效。": "在 Emby 計劃任務的“Watch Together → Update Plugin”中調整檢查時間或手動執行。安裝後重啟 Emby 生效。",
         "邀请": "邀請",
         "我的房间": "我的房間",
         "加入房间后，与另一位参与者打开同一视频。": "加入房間後，與另一位參與者開啟同一影片。",
@@ -1144,8 +1198,27 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         "正在接受邀请…": "招待を承認中…",
         "邀请接受失败：": "招待を承認できませんでした：",
         "保存中…": "保存中…",
+        "保存 Token": "トークンを保存",
         "清除中…": "削除中…",
+        "清除 Token": "トークンを削除",
+        "正在读取 Token 状态…": "トークンの状態を確認中…",
+        "Token 已配置。": "トークンは設定済みです。",
+        "尚未配置 Token。": "トークンはまだ設定されていません。",
+        "只有管理员可以查看和修改 Token。": "トークンの確認や変更は管理者のみ可能です。",
+        "Token 状态读取失败，可尝试清除后重新配置。": "トークンの状態を取得できませんでした。削除して設定し直してください。",
+        "请输入 GitHub Token。": "GitHub トークンを入力してください。",
+        "正在保存 Token…": "トークンを保存中…",
+        "Token 未配置。": "トークンが設定されていません。",
+        "Token 已保存": "トークンを保存しました",
+        "保存被拒绝：只有管理员可以修改 Token。": "トークンを保存できません。変更できるのは管理者のみです。",
+        "Token 保存失败，请稍后重试。": "トークンを保存できませんでした。後でもう一度お試しください。",
+        "清除 Token？beta 查询将改用匿名 API。": "トークンを削除しますか？ベータ版の問い合わせには匿名の API が使われます。",
         "清除": "削除",
+        "正在清除 Token…": "トークンを削除中…",
+        "Token 仍已配置。": "トークンはまだ設定されています。",
+        "Token 已清除": "トークンを削除しました",
+        "清除被拒绝：只有管理员可以修改 Token。": "トークンを削除できません。変更できるのは管理者のみです。",
+        "Token 清除失败，请稍后重试。": "トークンを削除できませんでした。後でもう一度お試しください。",
         "一起看页面": "一緒に視聴",
         "创建房间后，两位参与者打开同一视频，播放、暂停和进度会自动同步。": "ルームを作成し、二人が同じ動画を開くと、再生・一時停止・再生位置が自動で同期されます。",
         "创建与邀请": "作成と招待",
@@ -1180,16 +1253,24 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         "停止或退出视频时发送文字提示": "動画を停止または閉じたときに通知する",
         "同步操作时发送文字提示": "同期操作の通知を表示する",
         "显示房间操作与同步结果提示；停止提示单独设置。": "ルーム操作と同期結果を通知します。停止時の通知は別に設定できます。",
+        "更新通道": "更新チャンネル",
+        "正式版 / stable": "安定版",
+        "测试版 / beta": "ベータ版",
+        "自动检查并安装所选通道的新版本；测试版通道也接收正式版。": "選択したチャンネルの更新を自動で確認してインストールします。ベータチャンネルにも安定版が配信されます。",
         "保存设置": "設定を保存",
         "正在读取配置…": "設定を読み込み中…",
         "可选": "任意",
         "测试版更新检查遇到 GitHub 请求限制时可填写。": "ベータ版の更新確認で GitHub のリクエスト制限に達した場合だけ入力してください。",
+        "输入新的 GitHub Token": "新しい GitHub トークンを入力",
+        "粘贴需要保存的 Token": "保存するトークンを貼り付け",
+        "如何获取 Token": "トークンの取得方法",
         "在": "参照：",
         "创建 fine-grained token，设置有效期，仅授予读取公开仓库的权限。保存后不回显。": "有効期限を設定した fine-grained token を作成し、公開リポジトリの読み取り権限だけを付与してください。保存したトークンは表示されません。",
         "关于插件": "プラグインについて",
         "当前版本：": "現在のバージョン：",
         "打开 GitHub 项目": "GitHub プロジェクトを開く",
         "GitHub 项目": "GitHub プロジェクト",
+        "在 Emby 计划任务的“Watch Together → Update Plugin”中调整检查时间或手动运行。安装后重启 Emby 生效。": "Emby のスケジュールタスクで「Watch Together → Update Plugin」の実行時刻を変更したり、手動で実行したりできます。インストール後は Emby を再起動してください。",
         "邀请": "招待",
         "我的房间": "自分のルーム",
         "加入房间后，与另一位参与者打开同一视频。": "ルームに入ったら、二人とも同じ動画を開いてください。",
@@ -1591,8 +1672,27 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         "正在接受邀请…": "초대를 수락하는 중…",
         "邀请接受失败：": "초대를 수락하지 못했습니다:  ",
         "保存中…": "저장 중…",
+        "保存 Token": "토큰 저장",
         "清除中…": "삭제 중…",
+        "清除 Token": "토큰 삭제",
+        "正在读取 Token 状态…": "토큰 상태 확인 중…",
+        "Token 已配置。": "토큰이 설정되어 있습니다.",
+        "尚未配置 Token。": "아직 토큰이 설정되지 않았습니다.",
+        "只有管理员可以查看和修改 Token。": "관리자만 토큰을 확인하거나 변경할 수 있습니다.",
+        "Token 状态读取失败，可尝试清除后重新配置。": "토큰 상태를 읽지 못했습니다. 토큰을 삭제하고 다시 설정해 보세요.",
+        "请输入 GitHub Token。": "GitHub 토큰을 입력하세요.",
+        "正在保存 Token…": "토큰을 저장하는 중…",
+        "Token 未配置。": "토큰이 설정되지 않았습니다.",
+        "Token 已保存": "토큰을 저장했습니다",
+        "保存被拒绝：只有管理员可以修改 Token。": "저장할 수 없습니다. 관리자만 토큰을 변경할 수 있습니다.",
+        "Token 保存失败，请稍后重试。": "토큰을 저장하지 못했습니다. 잠시 후 다시 시도하세요.",
+        "清除 Token？beta 查询将改用匿名 API。": "토큰을 삭제할까요? 베타 버전 조회는 익명 API를 사용합니다.",
         "清除": "삭제",
+        "正在清除 Token…": "토큰을 삭제하는 중…",
+        "Token 仍已配置。": "토큰이 아직 설정되어 있습니다.",
+        "Token 已清除": "토큰을 삭제했습니다",
+        "清除被拒绝：只有管理员可以修改 Token。": "삭제할 수 없습니다. 관리자만 토큰을 변경할 수 있습니다.",
+        "Token 清除失败，请稍后重试。": "토큰을 삭제하지 못했습니다. 잠시 후 다시 시도하세요.",
         "一起看页面": "함께 보기",
         "创建房间后，两位参与者打开同一视频，播放、暂停和进度会自动同步。": "방을 만든 뒤 두 참가자가 같은 동영상을 열면 재생, 일시 정지, 재생 위치가 자동으로 동기화됩니다.",
         "创建与邀请": "만들기 및 초대",
@@ -1627,16 +1727,24 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         "停止或退出视频时发送文字提示": "동영상을 중지하거나 닫을 때 알림 보내기",
         "同步操作时发送文字提示": "동기화 작업 알림 보내기",
         "显示房间操作与同步结果提示；停止提示单独设置。": "방 작업 및 동기화 결과를 알립니다. 재생 중지 알림은 따로 설정할 수 있습니다.",
+        "更新通道": "업데이트 채널",
+        "正式版 / stable": "정식",
+        "测试版 / beta": "베타",
+        "自动检查并安装所选通道的新版本；测试版通道也接收正式版。": "선택한 채널의 새 버전을 자동으로 확인하고 설치합니다. 베타 채널에서도 정식 버전을 받습니다.",
         "保存设置": "설정 저장",
         "正在读取配置…": "설정을 불러오는 중…",
         "可选": "선택 사항",
         "测试版更新检查遇到 GitHub 请求限制时可填写。": "베타 업데이트 확인 중 GitHub 요청 한도에 걸릴 때 입력하세요.",
+        "输入新的 GitHub Token": "새 GitHub 토큰 입력",
+        "粘贴需要保存的 Token": "저장할 토큰 붙여넣기",
+        "如何获取 Token": "토큰 발급 방법",
         "在": "다음 사이트:  ",
         "创建 fine-grained token，设置有效期，仅授予读取公开仓库的权限。保存后不回显。": "만료일을 설정한 fine-grained 토큰을 만들고 공개 저장소 읽기 권한만 부여하세요. 저장 후에는 토큰이 표시되지 않습니다.",
         "关于插件": "플러그인 정보",
         "当前版本：": "현재 버전:  ",
         "打开 GitHub 项目": "GitHub 프로젝트 열기",
         "GitHub 项目": "GitHub 프로젝트",
+        "在 Emby 计划任务的“Watch Together → Update Plugin”中调整检查时间或手动运行。安装后重启 Emby 生效。": "Emby의 예약 작업에서 ‘Watch Together → Update Plugin’ 일정을 조정하거나 수동으로 실행할 수 있습니다. 설치 후 Emby를 다시 시작하세요.",
         "邀请": "초대",
         "我的房间": "내 방",
         "加入房间后，与另一位参与者打开同一视频。": "방에 들어간 뒤 상대방과 같은 동영상을 열어 주세요.",
@@ -2038,8 +2146,27 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         "正在接受邀请…": "Принятие приглашения…",
         "邀请接受失败：": "Не удалось принять приглашение:  ",
         "保存中…": "Сохранение…",
+        "保存 Token": "Сохранить токен",
         "清除中…": "Удаление…",
+        "清除 Token": "Удалить токен",
+        "正在读取 Token 状态…": "Проверка состояния токена…",
+        "Token 已配置。": "Токен настроен.",
+        "尚未配置 Token。": "Токен ещё не настроен.",
+        "只有管理员可以查看和修改 Token。": "Просматривать и менять токен могут только администраторы.",
+        "Token 状态读取失败，可尝试清除后重新配置。": "Не удалось проверить токен. Попробуйте удалить и настроить его заново.",
+        "请输入 GitHub Token。": "Введите токен GitHub.",
+        "正在保存 Token…": "Сохранение токена…",
+        "Token 未配置。": "Токен не настроен.",
+        "Token 已保存": "Токен сохранён",
+        "保存被拒绝：只有管理员可以修改 Token。": "Сохранение отклонено. Менять токен могут только администраторы.",
+        "Token 保存失败，请稍后重试。": "Не удалось сохранить токен. Попробуйте позже.",
+        "清除 Token？beta 查询将改用匿名 API。": "Удалить токен? Запросы бета-канала будут выполняться через анонимный API.",
         "清除": "Удалить",
+        "正在清除 Token…": "Удаление токена…",
+        "Token 仍已配置。": "Токен всё ещё настроен.",
+        "Token 已清除": "Токен удалён",
+        "清除被拒绝：只有管理员可以修改 Token。": "Удаление отклонено. Менять токен могут только администраторы.",
+        "Token 清除失败，请稍后重试。": "Не удалось удалить токен. Попробуйте позже.",
         "一起看页面": "Совместный просмотр",
         "创建房间后，两位参与者打开同一视频，播放、暂停和进度会自动同步。": "Создайте комнату и откройте одно и то же видео у обоих участников. Воспроизведение, пауза и позиция синхронизируются автоматически.",
         "创建与邀请": "Создание и приглашения",
@@ -2074,16 +2201,24 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         "停止或退出视频时发送文字提示": "Показывать уведомление при остановке или выходе из видео",
         "同步操作时发送文字提示": "Показывать уведомления о синхронизации",
         "显示房间操作与同步结果提示；停止提示单独设置。": "Показывает уведомления о действиях в комнате и результатах синхронизации. Уведомления об остановке настраиваются отдельно.",
+        "更新通道": "Канал обновлений",
+        "正式版 / stable": "Стабильный",
+        "测试版 / beta": "Бета",
+        "自动检查并安装所选通道的新版本；测试版通道也接收正式版。": "Автоматически проверяет и устанавливает обновления выбранного канала. Бета-канал также получает стабильные версии.",
         "保存设置": "Сохранить настройки",
         "正在读取配置…": "Загрузка настроек…",
         "可选": "Необязательно",
         "测试版更新检查遇到 GitHub 请求限制时可填写。": "Необязательно. Используйте токен, если при проверке бета-обновлений достигнут лимит запросов GitHub.",
+        "输入新的 GitHub Token": "Новый токен GitHub",
+        "粘贴需要保存的 Token": "Вставьте токен для сохранения",
+        "如何获取 Token": "Как получить токен",
         "在": "На странице ",
         "创建 fine-grained token，设置有效期，仅授予读取公开仓库的权限。保存后不回显。": "создайте fine-grained token со сроком действия и разрешением только на чтение публичных репозиториев. После сохранения токен не отображается.",
         "关于插件": "О плагине",
         "当前版本：": "Текущая версия:  ",
         "打开 GitHub 项目": "Открыть проект на GitHub",
         "GitHub 项目": "Проект на GitHub",
+        "在 Emby 计划任务的“Watch Together → Update Plugin”中调整检查时间或手动运行。安装后重启 Emby 生效。": "В планировщике Emby измените расписание задачи Watch Together → Update Plugin или запустите её вручную. После установки перезапустите Emby.",
         "邀请": "Приглашения",
         "我的房间": "Мои комнаты",
         "加入房间后，与另一位参与者打开同一视频。": "Войдите в комнату и откройте то же видео, что и другой участник.",
@@ -2485,8 +2620,27 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         "正在接受邀请…": "Acceptation de l’invitation…",
         "邀请接受失败：": "Échec de l’acceptation de l’invitation :  ",
         "保存中…": "Enregistrement…",
+        "保存 Token": "Enregistrer le jeton",
         "清除中…": "Suppression…",
+        "清除 Token": "Supprimer le jeton",
+        "正在读取 Token 状态…": "Vérification du jeton…",
+        "Token 已配置。": "Le jeton est configuré.",
+        "尚未配置 Token。": "Aucun jeton configuré.",
+        "只有管理员可以查看和修改 Token。": "Seuls les administrateurs peuvent consulter ou modifier le jeton.",
+        "Token 状态读取失败，可尝试清除后重新配置。": "Impossible de lire l’état du jeton. Supprimez-le et configurez-le de nouveau.",
+        "请输入 GitHub Token。": "Saisissez votre jeton GitHub.",
+        "正在保存 Token…": "Enregistrement du jeton…",
+        "Token 未配置。": "Le jeton n’est pas configuré.",
+        "Token 已保存": "Jeton enregistré",
+        "保存被拒绝：只有管理员可以修改 Token。": "Enregistrement refusé. Seuls les administrateurs peuvent modifier le jeton.",
+        "Token 保存失败，请稍后重试。": "Impossible d’enregistrer le jeton. Réessayez plus tard.",
+        "清除 Token？beta 查询将改用匿名 API。": "Supprimer le jeton ? Le canal bêta utilisera l’API anonyme.",
         "清除": "Supprimer",
+        "正在清除 Token…": "Suppression du jeton…",
+        "Token 仍已配置。": "Le jeton est toujours configuré.",
+        "Token 已清除": "Jeton supprimé",
+        "清除被拒绝：只有管理员可以修改 Token。": "Suppression refusée. Seuls les administrateurs peuvent modifier le jeton.",
+        "Token 清除失败，请稍后重试。": "Impossible de supprimer le jeton. Réessayez plus tard.",
         "一起看页面": "Regarder ensemble",
         "创建房间后，两位参与者打开同一视频，播放、暂停和进度会自动同步。": "Créez un salon et ouvrez la même vidéo chez les deux participants. La lecture, la pause et la position se synchronisent automatiquement.",
         "创建与邀请": "Création et invitations",
@@ -2521,16 +2675,24 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         "停止或退出视频时发送文字提示": "Notifier à l’arrêt ou à la fermeture de la vidéo",
         "同步操作时发送文字提示": "Afficher les notifications de synchronisation",
         "显示房间操作与同步结果提示；停止提示单独设置。": "Affiche les actions du salon et les résultats de synchronisation. Les notifications d’arrêt se règlent séparément.",
+        "更新通道": "Canal de mise à jour",
+        "正式版 / stable": "Stable",
+        "测试版 / beta": "Bêta",
+        "自动检查并安装所选通道的新版本；测试版通道也接收正式版。": "Vérifie et installe automatiquement les mises à jour du canal choisi. Le canal bêta reçoit aussi les versions stables.",
         "保存设置": "Enregistrer les paramètres",
         "正在读取配置…": "Chargement des paramètres…",
         "可选": "Facultatif",
         "测试版更新检查遇到 GitHub 请求限制时可填写。": "Facultatif. Utilisez un jeton si les recherches de versions bêta atteignent la limite de requêtes GitHub.",
+        "输入新的 GitHub Token": "Nouveau jeton GitHub",
+        "粘贴需要保存的 Token": "Collez le jeton à enregistrer",
+        "如何获取 Token": "Obtenir un jeton",
         "在": "Sur ",
         "创建 fine-grained token，设置有效期，仅授予读取公开仓库的权限。保存后不回显。": "créez un jeton à autorisations fines avec une date d’expiration et un accès en lecture aux seuls dépôts publics. Le jeton n’est pas affiché après enregistrement.",
         "关于插件": "À propos du module",
         "当前版本：": "Version actuelle :  ",
         "打开 GitHub 项目": "Ouvrir le projet GitHub",
         "GitHub 项目": "Projet GitHub",
+        "在 Emby 计划任务的“Watch Together → Update Plugin”中调整检查时间或手动运行。安装后重启 Emby 生效。": "Dans les tâches planifiées d’Emby, changez l’horaire de « Watch Together → Update Plugin » ou lancez la tâche manuellement. Redémarrez Emby après l’installation.",
         "邀请": "Invitations",
         "我的房间": "Mes salons",
         "加入房间后，与另一位参与者打开同一视频。": "Après avoir rejoint le salon, ouvrez la même vidéo que l’autre participant.",
@@ -2932,8 +3094,27 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         "正在接受邀请…": "Einladung wird angenommen…",
         "邀请接受失败：": "Annahme der Einladung fehlgeschlagen:  ",
         "保存中…": "Wird gespeichert…",
+        "保存 Token": "Token speichern",
         "清除中…": "Wird gelöscht…",
+        "清除 Token": "Token löschen",
+        "正在读取 Token 状态…": "Token-Status wird geprüft…",
+        "Token 已配置。": "Token ist konfiguriert.",
+        "尚未配置 Token。": "Es wurde noch kein Token konfiguriert.",
+        "只有管理员可以查看和修改 Token。": "Nur Administratoren können das Token ansehen oder ändern.",
+        "Token 状态读取失败，可尝试清除后重新配置。": "Token-Status nicht abrufbar. Löschen Sie das Token und richten Sie es erneut ein.",
+        "请输入 GitHub Token。": "Geben Sie Ihr GitHub-Token ein.",
+        "正在保存 Token…": "Token wird gespeichert…",
+        "Token 未配置。": "Token ist nicht konfiguriert.",
+        "Token 已保存": "Token gespeichert",
+        "保存被拒绝：只有管理员可以修改 Token。": "Speichern abgelehnt. Nur Administratoren können das Token ändern.",
+        "Token 保存失败，请稍后重试。": "Token konnte nicht gespeichert werden. Versuchen Sie es später erneut.",
+        "清除 Token？beta 查询将改用匿名 API。": "Token löschen? Beta-Abfragen verwenden anschließend die anonyme API.",
         "清除": "Löschen",
+        "正在清除 Token…": "Token wird gelöscht…",
+        "Token 仍已配置。": "Das Token ist noch konfiguriert.",
+        "Token 已清除": "Token gelöscht",
+        "清除被拒绝：只有管理员可以修改 Token。": "Löschen abgelehnt. Nur Administratoren können das Token ändern.",
+        "Token 清除失败，请稍后重试。": "Token konnte nicht gelöscht werden. Versuchen Sie es später erneut.",
         "一起看页面": "Gemeinsam schauen",
         "创建房间后，两位参与者打开同一视频，播放、暂停和进度会自动同步。": "Erstellen Sie einen Raum und öffnen Sie auf beiden Geräten dasselbe Video. Wiedergabe, Pause und Wiedergabeposition werden automatisch synchronisiert.",
         "创建与邀请": "Erstellen und einladen",
@@ -2968,16 +3149,24 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         "停止或退出视频时发送文字提示": "Beim Stoppen oder Verlassen des Videos benachrichtigen",
         "同步操作时发送文字提示": "Bei Synchronisierungsvorgängen benachrichtigen",
         "显示房间操作与同步结果提示；停止提示单独设置。": "Zeigt Hinweise zu Raumaktionen und Synchronisierungsergebnissen an. Hinweise beim Stoppen sind separat einstellbar.",
+        "更新通道": "Update-Kanal",
+        "正式版 / stable": "Stabil",
+        "测试版 / beta": "Beta",
+        "自动检查并安装所选通道的新版本；测试版通道也接收正式版。": "Prüft und installiert automatisch Updates des gewählten Kanals. Der Beta-Kanal erhält auch stabile Versionen.",
         "保存设置": "Einstellungen speichern",
         "正在读取配置…": "Einstellungen werden geladen…",
         "可选": "Optional",
         "测试版更新检查遇到 GitHub 请求限制时可填写。": "Optional. Verwenden Sie ein Token, falls die Suche nach Beta-Updates das GitHub-Anfragelimit erreicht.",
+        "输入新的 GitHub Token": "Neues GitHub-Token eingeben",
+        "粘贴需要保存的 Token": "Zu speicherndes Token einfügen",
+        "如何获取 Token": "Token erstellen",
         "在": "Auf ",
         "创建 fine-grained token，设置有效期，仅授予读取公开仓库的权限。保存后不回显。": "ein Fine-grained Token mit Ablaufdatum und ausschließlichem Lesezugriff auf öffentliche Repositories erstellen. Nach dem Speichern wird das Token nicht angezeigt.",
         "关于插件": "Über das Plugin",
         "当前版本：": "Aktuelle Version:  ",
         "打开 GitHub 项目": "GitHub-Projekt öffnen",
         "GitHub 项目": "GitHub-Projekt",
+        "在 Emby 计划任务的“Watch Together → Update Plugin”中调整检查时间或手动运行。安装后重启 Emby 生效。": "Passen Sie den Zeitplan unter „Watch Together → Update Plugin“ in den geplanten Aufgaben von Emby an oder starten Sie die Aufgabe manuell. Starten Sie Emby nach der Installation neu.",
         "邀请": "Einladungen",
         "我的房间": "Meine Räume",
         "加入房间后，与另一位参与者打开同一视频。": "Öffnen Sie nach dem Beitritt dasselbe Video wie die andere Person.",
@@ -3379,8 +3568,27 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         "正在接受邀请…": "Aceptando la invitación…",
         "邀请接受失败：": "No se pudo aceptar la invitación:",
         "保存中…": "Guardando…",
+        "保存 Token": "Guardar token",
         "清除中…": "Borrando…",
+        "清除 Token": "Borrar token",
+        "正在读取 Token 状态…": "Consultando el estado del token…",
+        "Token 已配置。": "Hay un token configurado.",
+        "尚未配置 Token。": "Aún no hay un token configurado.",
+        "只有管理员可以查看和修改 Token。": "Solo los administradores pueden ver o modificar el token.",
+        "Token 状态读取失败，可尝试清除后重新配置。": "No se pudo consultar el estado. Prueba a borrar y volver a configurar el token.",
+        "请输入 GitHub Token。": "Introduce tu token de GitHub.",
+        "正在保存 Token…": "Guardando el token…",
+        "Token 未配置。": "No hay un token configurado.",
+        "Token 已保存": "Token guardado",
+        "保存被拒绝：只有管理员可以修改 Token。": "Operación rechazada: solo los administradores pueden cambiar el token.",
+        "Token 保存失败，请稍后重试。": "No se pudo guardar el token. Inténtalo más tarde.",
+        "清除 Token？beta 查询将改用匿名 API。": "¿Borrar el token? Las consultas de la versión beta usarán la API anónima.",
         "清除": "Borrar",
+        "正在清除 Token…": "Borrando el token…",
+        "Token 仍已配置。": "El token sigue configurado.",
+        "Token 已清除": "Se borró el token",
+        "清除被拒绝：只有管理员可以修改 Token。": "Operación rechazada: solo los administradores pueden cambiar el token.",
+        "Token 清除失败，请稍后重试。": "No se pudo borrar el token. Inténtalo más tarde.",
         "一起看页面": "Ver juntos",
         "创建房间后，两位参与者打开同一视频，播放、暂停和进度会自动同步。": "Tras crear una sala, ambos abren el mismo vídeo y se sincronizan automáticamente la reproducción, la pausa y el progreso.",
         "创建与邀请": "Crear e invitar",
@@ -3415,16 +3623,24 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         "停止或退出视频时发送文字提示": "Enviar aviso al detener o salir de un vídeo",
         "同步操作时发送文字提示": "Enviar avisos durante la sincronización",
         "显示房间操作与同步结果提示；停止提示单独设置。": "Mostrar avisos sobre acciones en la sala y resultados de sincronización. Los avisos de detención se configuran aparte.",
+        "更新通道": "Canal de actualizaciones",
+        "正式版 / stable": "Estable",
+        "测试版 / beta": "Beta",
+        "自动检查并安装所选通道的新版本；测试版通道也接收正式版。": "Busca e instala versiones nuevas del canal elegido automáticamente. El canal beta también recibe versiones estables.",
         "保存设置": "Guardar ajustes",
         "正在读取配置…": "Leyendo ajustes…",
         "可选": "Opcional",
         "测试版更新检查遇到 GitHub 请求限制时可填写。": "Usa un token si la búsqueda de versiones beta alcanza el límite de GitHub.",
+        "输入新的 GitHub Token": "Introduce un nuevo token de GitHub",
+        "粘贴需要保存的 Token": "Pega el token que quieres guardar",
+        "如何获取 Token": "Cómo obtener un token",
         "在": "En",
         "创建 fine-grained token，设置有效期，仅授予读取公开仓库的权限。保存后不回显。": "crea un token de acceso granular con fecha de caducidad y permiso de solo lectura para repositorios públicos. No se mostrará después de guardarlo.",
         "关于插件": "Acerca del complemento",
         "当前版本：": "Versión actual:",
         "打开 GitHub 项目": "Abrir proyecto en GitHub",
         "GitHub 项目": "Proyectos de GitHub",
+        "在 Emby 计划任务的“Watch Together → Update Plugin”中调整检查时间或手动运行。安装后重启 Emby 生效。": "En Tareas programadas de Emby, ajusta el horario o ejecuta manualmente Ver juntos → Actualizar complemento. Reinicia Emby tras la instalación.",
         "邀请": "Invitar",
         "我的房间": "Mis salas",
         "加入房间后，与另一位参与者打开同一视频。": "Después de unirse, ambos participantes deben abrir el mismo vídeo.",
@@ -3826,8 +4042,27 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         "正在接受邀请…": "Aceitando o convite…",
         "邀请接受失败：": "Não foi possível aceitar o convite:",
         "保存中…": "Salvando…",
+        "保存 Token": "Salvar token",
         "清除中…": "Limpando…",
+        "清除 Token": "Limpar token",
+        "正在读取 Token 状态…": "Consultando o estado do token…",
+        "Token 已配置。": "Há um token configurado.",
+        "尚未配置 Token。": "Ainda não há um token configurado.",
+        "只有管理员可以查看和修改 Token。": "Somente administradores podem ver ou alterar o token.",
+        "Token 状态读取失败，可尝试清除后重新配置。": "Não foi possível consultar o estado. Tente limpar e configurar o token novamente.",
+        "请输入 GitHub Token。": "Digite seu token do GitHub.",
+        "正在保存 Token…": "Salvando o token…",
+        "Token 未配置。": "Não há um token configurado.",
+        "Token 已保存": "Token salvo",
+        "保存被拒绝：只有管理员可以修改 Token。": "Operação recusada: somente administradores podem alterar o token.",
+        "Token 保存失败，请稍后重试。": "Não foi possível salvar o token. Tente novamente mais tarde.",
+        "清除 Token？beta 查询将改用匿名 API。": "Limpar o token? As consultas de versões beta usarão a API anônima.",
         "清除": "Limpar",
+        "正在清除 Token…": "Limpando o token…",
+        "Token 仍已配置。": "O token continua configurado.",
+        "Token 已清除": "O token foi apagado",
+        "清除被拒绝：只有管理员可以修改 Token。": "Operação recusada: somente administradores podem alterar o token.",
+        "Token 清除失败，请稍后重试。": "Não foi possível limpar o token. Tente novamente mais tarde.",
         "一起看页面": "Assistir juntos",
         "创建房间后，两位参与者打开同一视频，播放、暂停和进度会自动同步。": "Depois de criar uma sala, os dois abrem o mesmo vídeo e a reprodução, a pausa e o progresso são sincronizados automaticamente.",
         "创建与邀请": "Criar e convidar",
@@ -3862,16 +4097,24 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         "停止或退出视频时发送文字提示": "Enviar aviso ao parar ou sair do vídeo",
         "同步操作时发送文字提示": "Enviar avisos durante a sincronização",
         "显示房间操作与同步结果提示；停止提示单独设置。": "Exibe avisos sobre ações na sala e resultados da sincronização. Os avisos de interrupção podem ser configurados à parte.",
+        "更新通道": "Canal de atualização",
+        "正式版 / stable": "Estável",
+        "测试版 / beta": "Beta",
+        "自动检查并安装所选通道的新版本；测试版通道也接收正式版。": "Busca e instala automaticamente novas versões do canal selecionado. O canal beta também recebe versões estáveis.",
         "保存设置": "Salvar configurações",
         "正在读取配置…": "Lendo configurações…",
         "可选": "Opcional",
         "测试版更新检查遇到 GitHub 请求限制时可填写。": "Use um token se a busca de versões beta atingir o limite do GitHub.",
+        "输入新的 GitHub Token": "Digite um novo token do GitHub",
+        "粘贴需要保存的 Token": "Cole o token que deseja salvar",
+        "如何获取 Token": "Como obter um token",
         "在": "Em",
         "创建 fine-grained token，设置有效期，仅授予读取公开仓库的权限。保存后不回显。": "crie um token de acesso granular com data de expiração e permissão somente de leitura em repositórios públicos. Ele não será exibido após ser salvo.",
         "关于插件": "Sobre o plugin",
         "当前版本：": "Versão atual:",
         "打开 GitHub 项目": "Abrir projeto no GitHub",
         "GitHub 项目": "Projetos no GitHub",
+        "在 Emby 计划任务的“Watch Together → Update Plugin”中调整检查时间或手动运行。安装后重启 Emby 生效。": "Nas Tarefas agendadas do Emby, ajuste a frequência ou execute Assistir juntos → Atualizar plugin manualmente. Reinicie o Emby após a instalação.",
         "邀请": "Convidar",
         "我的房间": "Minhas salas",
         "加入房间后，与另一位参与者打开同一视频。": "Depois de entrar, os dois participantes devem abrir o mesmo vídeo.",
@@ -4194,7 +4437,10 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         page._wtTabsPermissionReady = false;
         page._wtConfigReady = false;
         page._wtPluginConfiguration = null;
+        page._wtGitHubTokenReady = false;
+        page._wtGitHubTokenCanClear = false;
         page._wtNativeTabsKey = null;
+        clearGitHubTokenInput(page);
         ['#wtRoomName', '#wtInvitationName', '#wtInvitationAcceptCode'].forEach(function (selector) {
             var input = page.querySelector(selector);
             if (input) input.value = '';
@@ -4205,6 +4451,7 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         renderInvitationCode(page);
         setAdminVisibility(page, false);
         setConfigBusy(page, true);
+        setGitHubTokenBusy(page, true, 'read');
     }
 
     function pageActionAllowed(page) {
@@ -4244,6 +4491,7 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
             setRoomBusy(page, roomId, true);
             renderRooms(page, page._wtRooms || []);
         } else {
+            setGitHubTokenBusy(page, true);
         }
 
         function owned() {
@@ -4259,6 +4507,7 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
                 setRoomBusy(page, roomId, false);
                 renderRooms(page, page._wtRooms || []);
             } else {
+                setGitHubTokenBusy(page, false);
             }
             return true;
         }
@@ -4269,6 +4518,7 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
             } else if (roomId) {
                 setStatus(page, text, true);
             } else {
+                setGitHubTokenStatus(page, text, true);
             }
         }
         function failed() {
@@ -5364,16 +5614,129 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         }
     }
 
+    function setGitHubTokenStatus(page, text, isError) {
+        var el = page.querySelector('#wtGitHubTokenStatus');
+        if (el) {
+            el.textContent = text;
+            el.classList.toggle('error', !!isError);
+        }
+    }
+
+    function setGitHubTokenBusy(page, isBusy, operation) {
+        var input = page.querySelector('#wtGitHubToken');
+        var saveButton = page.querySelector('#wtSaveGitHubToken');
+        var clearButton = page.querySelector('#wtClearGitHubToken');
+        operation = operation || '';
+        if (input) {
+            input.disabled = isBusy;
+        }
+        if (saveButton) {
+            saveButton.disabled = isBusy || !page._wtGitHubTokenReady;
+            saveButton.setAttribute('aria-busy', isBusy && operation === 'save' ? 'true' : 'false');
+            saveButton.textContent = isBusy && operation === 'save' ? t('保存中…') : t('保存 Token');
+        }
+        if (clearButton) {
+            clearButton.disabled = isBusy || !page._wtGitHubTokenCanClear;
+            clearButton.setAttribute('aria-busy', isBusy && operation === 'clear' ? 'true' : 'false');
+            clearButton.textContent = isBusy && operation === 'clear' ? t('清除中…') : t('清除 Token');
+        }
+    }
+
+    function clearGitHubTokenInput(page) {
+        var input = page.querySelector('#wtGitHubToken');
+        if (input) {
+            input.value = '';
+        }
+    }
+
+    function loadGitHubTokenStatus(page) {
+        page._wtGitHubTokenReady = false;
+        page._wtGitHubTokenCanClear = false;
+        clearGitHubTokenInput(page);
+        setGitHubTokenStatus(page, t('正在读取 Token 状态…'));
+        setGitHubTokenBusy(page, true, 'read');
+        return apiGet(page, 'WatchTogether/GitHubToken').then(function (result) {
+            page._wtGitHubTokenReady = true;
+            page._wtGitHubTokenCanClear = true;
+            setGitHubTokenStatus(page, result && result.Configured ? t('Token 已配置。') : t('尚未配置 Token。'));
+        }).catch(function (error) {
+            page._wtGitHubTokenReady = false;
+            page._wtGitHubTokenCanClear = !isPermissionError(error);
+            setGitHubTokenStatus(page, isPermissionError(error)
+                ? t('只有管理员可以查看和修改 Token。')
+                : t('Token 状态读取失败，可尝试清除后重新配置。'), true);
+        }).then(function () {
+            setGitHubTokenBusy(page, false);
+        });
+    }
+
+    function saveGitHubToken(page) {
+        if (!pageActionAllowed(page)) return;
+        if (page._wtIsAdmin !== true) return;
+        var input = page.querySelector('#wtGitHubToken');
+        var value = input ? String(input.value || '').trim() : '';
+        if (!value) {
+            setGitHubTokenStatus(page, t('请输入 GitHub Token。'), true);
+            if (input) {
+                input.focus();
+            }
+            return Promise.resolve();
+        }
+
+        setGitHubTokenBusy(page, true, 'save');
+        setGitHubTokenStatus(page, t('正在保存 Token…'));
+        return apiSend(page, 'WatchTogether/GitHubToken', 'POST', { Token: value }).then(function (result) {
+            clearGitHubTokenInput(page);
+            setGitHubTokenStatus(page, result && result.Configured ? t('Token 已配置。') : t('Token 未配置。'));
+            if (result && result.Configured) notifyToast(page, t('Token 已保存'));
+        }).catch(function (error) {
+            setGitHubTokenStatus(page,
+                isPermissionError(error) ? t('保存被拒绝：只有管理员可以修改 Token。') : t('Token 保存失败，请稍后重试。'), true);
+        }).then(function () {
+            clearGitHubTokenInput(page);
+            setGitHubTokenBusy(page, false);
+        });
+    }
+
+    function clearGitHubToken(page) {
+        if (!pageActionAllowed(page)) return;
+        if (page._wtIsAdmin !== true) return;
+        return confirmAction(page, { title: t('清除 Token'),
+            text: t('清除 Token？beta 查询将改用匿名 API。'),
+            confirmText: t('清除') }, null, function () { clearGitHubTokenConfirmed(page); });
+    }
+
+    function clearGitHubTokenConfirmed(page) {
+        if (!pageActionAllowed(page) || page._wtIsAdmin !== true) return;
+        setGitHubTokenBusy(page, true, 'clear');
+        setGitHubTokenStatus(page, t('正在清除 Token…'));
+        return apiSend(page, 'WatchTogether/GitHubToken', 'DELETE').then(function (result) {
+            clearGitHubTokenInput(page);
+            if (result && result.Configured === false) {
+                page._wtGitHubTokenReady = true;
+                page._wtGitHubTokenCanClear = true;
+            }
+            setGitHubTokenStatus(page, result && result.Configured ? t('Token 仍已配置。') : t('尚未配置 Token。'));
+            if (result && result.Configured === false) notifyToast(page, t('Token 已清除'));
+        }).catch(function (error) {
+            setGitHubTokenStatus(page,
+                isPermissionError(error) ? t('清除被拒绝：只有管理员可以修改 Token。') : t('Token 清除失败，请稍后重试。'), true);
+        }).then(function () {
+            clearGitHubTokenInput(page);
+            setGitHubTokenBusy(page, false);
+        });
+    }
+
     function isPermissionError(error) {
         return !!(error && (error.status === 401 || error.status === 403 ||
             error.statusCode === 401 || error.statusCode === 403));
     }
 
     var routePageNames = {
-        rooms: 'WatchTogetherRoomsV44',
-        invite: 'WatchTogetherInviteV44',
-        settings: 'WatchTogetherSettingsV44',
-        admin: 'WatchTogetherAdminV44'
+        rooms: 'WatchTogetherRoomsV45',
+        invite: 'WatchTogetherInviteV45',
+        settings: 'WatchTogetherSettingsV45',
+        admin: 'WatchTogetherAdminV45'
     };
 
     function currentRoute(page) {
@@ -5521,6 +5884,7 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         var pauseCheckbox = page.querySelector('#wtPauseOtherOnPlaybackStop');
         var notifyCheckbox = page.querySelector('#wtNotifyOtherOnPlaybackStop');
         var syncNotifyCheckbox = page.querySelector('#wtNotifyOnSyncActions');
+        var updateChannel = page.querySelector('#wtUpdateChannel');
         var saveButton = page.querySelector('#wtSaveConfig');
         if (pauseCheckbox) {
             pauseCheckbox.disabled = isBusy;
@@ -5530,6 +5894,9 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         }
         if (syncNotifyCheckbox) {
             syncNotifyCheckbox.disabled = isBusy;
+        }
+        if (updateChannel) {
+            updateChannel.disabled = isBusy;
         }
         if (saveButton) {
             saveButton.disabled = isBusy || !page._wtConfigReady;
@@ -5542,6 +5909,7 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         var pauseCheckbox = page.querySelector('#wtPauseOtherOnPlaybackStop');
         var notifyCheckbox = page.querySelector('#wtNotifyOtherOnPlaybackStop');
         var syncNotifyCheckbox = page.querySelector('#wtNotifyOnSyncActions');
+        var updateChannel = page.querySelector('#wtUpdateChannel');
         page._wtPluginConfiguration = config || {};
         page._wtConfigReady = true;
         if (pauseCheckbox) {
@@ -5556,6 +5924,10 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
             syncNotifyCheckbox.checked = page._wtPluginConfiguration.NotifyOnSyncActions !== false;
             syncNotifyCheckbox.disabled = false;
         }
+        if (updateChannel) {
+            updateChannel.value = page._wtPluginConfiguration.UpdateChannel === 'beta' ? 'beta' : 'stable';
+            updateChannel.disabled = false;
+        }
         var saveButton = page.querySelector('#wtSaveConfig');
         if (saveButton) {
             saveButton.disabled = false;
@@ -5568,12 +5940,15 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         return pageRequest(page, 'config:read', function () { return ApiClient.getPluginConfiguration(pluginId); }).then(function (config) {
             applyPluginConfiguration(page, config);
             setConfigStatus(page, '');
-            return config;
+            return loadGitHubTokenStatus(page).then(function () {
+                return config;
+            });
         }).catch(function (error) {
             page._wtConfigReady = false;
             var pauseCheckbox = page.querySelector('#wtPauseOtherOnPlaybackStop');
             var notifyCheckbox = page.querySelector('#wtNotifyOtherOnPlaybackStop');
             var syncNotifyCheckbox = page.querySelector('#wtNotifyOnSyncActions');
+            var updateChannel = page.querySelector('#wtUpdateChannel');
             var saveButton = page.querySelector('#wtSaveConfig');
             if (pauseCheckbox) {
                 pauseCheckbox.disabled = true;
@@ -5583,6 +5958,9 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
             }
             if (syncNotifyCheckbox) {
                 syncNotifyCheckbox.disabled = true;
+            }
+            if (updateChannel) {
+                updateChannel.disabled = true;
             }
             if (saveButton) {
                 saveButton.disabled = true;
@@ -5607,7 +5985,8 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         var pauseCheckbox = page.querySelector('#wtPauseOtherOnPlaybackStop');
         var notifyCheckbox = page.querySelector('#wtNotifyOtherOnPlaybackStop');
         var syncNotifyCheckbox = page.querySelector('#wtNotifyOnSyncActions');
-        if (!pauseCheckbox || !notifyCheckbox || !syncNotifyCheckbox || !page._wtConfigReady) {
+        var updateChannel = page.querySelector('#wtUpdateChannel');
+        if (!pauseCheckbox || !notifyCheckbox || !syncNotifyCheckbox || !updateChannel || !page._wtConfigReady) {
             return Promise.resolve();
         }
 
@@ -5619,6 +5998,7 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
             config.PauseOtherOnPlaybackStop = pauseCheckbox.checked;
             config.NotifyOtherOnPlaybackStop = notifyCheckbox.checked;
             config.NotifyOnSyncActions = syncNotifyCheckbox.checked;
+            config.UpdateChannel = updateChannel.value === 'beta' ? 'beta' : 'stable';
             saveStage = 'submit';
             return pageRequest(page, 'config:save', function () { return ApiClient.updatePluginConfiguration(pluginId, config); });
         }).then(function () {
@@ -7239,6 +7619,12 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
 
         dom.addEventListener(page.querySelector('#wtSaveConfig'), 'click', function () {
             savePluginConfiguration(page);
+        });
+        dom.addEventListener(page.querySelector('#wtSaveGitHubToken'), 'click', function () {
+            saveGitHubToken(page);
+        });
+        dom.addEventListener(page.querySelector('#wtClearGitHubToken'), 'click', function () {
+            clearGitHubToken(page);
         });
         dom.addEventListener(page.querySelector('#wtCreate'), 'click', function () {
             createRoom(page);

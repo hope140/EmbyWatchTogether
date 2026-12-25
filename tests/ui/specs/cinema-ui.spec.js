@@ -28,7 +28,7 @@ async function noBackdrop(page) {
   await expect(page.locator('.wt-roomBackdrop')).not.toHaveAttribute('src', /.+/);
 }
 async function selectView(page, suffix) {
-  await page.locator('.headerMiddle a[href*="WatchTogether' + suffix + 'V44"]').click();
+  await page.locator('.headerMiddle a[href*="WatchTogether' + suffix + 'V45"]').click();
   await expect(page.locator('.tabs-viewmenubar')).toHaveCount(1);
 }
 
@@ -149,7 +149,9 @@ for (const theme of ['light', 'dark']) {
     await page.screenshot({ path: path.join(artifacts, `invite-${theme}.png`), fullPage: true });
     await selectView(page, 'Settings');
     await expect(page.locator('#wtConfigSection')).toBeVisible();
+    await expect(page.locator('#wtGitHubTokenSection')).toBeVisible();
     await expect(page.locator('#wtAboutSection')).toBeVisible();
+    await expect(page.locator('#wtGitHubToken')).toHaveValue('');
     await page.screenshot({ path: path.join(artifacts, `settings-${theme}.png`), fullPage: true });
     await page.setViewportSize({ width: 390, height: 1000 });
     for (const suffix of ['Rooms', 'Invite', 'Settings']) {
