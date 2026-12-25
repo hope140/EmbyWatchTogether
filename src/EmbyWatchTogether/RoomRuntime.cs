@@ -111,20 +111,93 @@ namespace Emby.Plugins.WatchTogether
 
         public DateTimeOffset? PreviousAtUtc { get; set; }
 
-        internal void RecordPreviousSnapshots(
-            IReadOnlyDictionary<string, SessionSnapshot> snapshots,
-            DateTimeOffset now)
+        /// <summary>
+        /// Earliest UTC timestamp at which each user's current <see cref="Previous"/>
+        /// playing position was observed without changing. Kept per user so a
+        /// delayed progress report from one client is not mistaken for a manual
+        /// seek after intervening polls refresh <see cref="PreviousAtUtc"/>.
+        /// </summary>
+        internal Dictionary<string, DateTimeOffset> PreviousPositionObservedAtUtc { get; } =
+            new Dictionary<string, DateTimeOffset>(StringComparer.OrdinalIgnoreCase);
+
+        internal void ClearPreviousSnapshots()
         {
             Previous.Clear();
+            PreviousPositionObservedAtUtc.Clear();
+            PreviousAtUtc = null;
+        }
+
+        internal void RecordPreviousSnapshots(
+            IReadOnlyDictionary<string, SessionSnapshot> snapshots,
+            DateTimeOffset now,
+            bool preserveUnchangedPositionTimestamps = false)
+        {
+            Dictionary<string, SessionSnapshot> previousSnapshots = null;
+            Dictionary<string, DateTimeOffset> previousTimestamps = null;
+            DateTimeOffset? previousPollAtUtc = PreviousAtUtc;
+            if (preserveUnchangedPositionTimestamps)
+            {
+                previousSnapshots = new Dictionary<string, SessionSnapshot>(
+                    Previous,
+                    StringComparer.OrdinalIgnoreCase);
+                previousTimestamps = new Dictionary<string, DateTimeOffset>(
+                    PreviousPositionObservedAtUtc,
+                    StringComparer.OrdinalIgnoreCase);
+            }
+
+            Previous.Clear();
+            PreviousPositionObservedAtUtc.Clear();
             if (snapshots != null)
             {
                 foreach (var pair in snapshots)
                 {
-                    Previous[pair.Key] = pair.Value;
+                    var current = pair.Value;
+                    Previous[pair.Key] = current;
+                    if (current == null)
+                    {
+                        continue;
+                    }
+
+                    if (preserveUnchangedPositionTimestamps &&
+                        previousSnapshots.TryGetValue(pair.Key, out var old) &&
+                        ShouldPreservePositionObservedAt(old, current))
+                    {
+                        if (previousTimestamps.TryGetValue(pair.Key, out var observedAt))
+                        {
+                            PreviousPositionObservedAtUtc[pair.Key] = observedAt;
+                        }
+                        else if (previousPollAtUtc.HasValue)
+                        {
+                            PreviousPositionObservedAtUtc[pair.Key] = previousPollAtUtc.Value;
+                        }
+                        else
+                        {
+                            PreviousPositionObservedAtUtc[pair.Key] = now;
+                        }
+                    }
+                    else
+                    {
+                        PreviousPositionObservedAtUtc[pair.Key] = now;
+                    }
                 }
             }
 
             PreviousAtUtc = now;
+        }
+
+        private static bool ShouldPreservePositionObservedAt(
+            SessionSnapshot previous,
+            SessionSnapshot current)
+        {
+            return previous != null &&
+                current != null &&
+                previous.HasPosition &&
+                current.HasPosition &&
+                !previous.IsPaused &&
+                !current.IsPaused &&
+                previous.HasSameIdentity(current.SessionId, current.ItemId) &&
+                Math.Abs(previous.PlaybackRate - current.PlaybackRate) <= SyncConstants.PlaybackRateTolerance &&
+                previous.PositionTicks == current.PositionTicks;
         }
 
         // Transient in-memory grace period for a Watching room whose raw
@@ -354,8 +427,7 @@ namespace Emby.Plugins.WatchTogether
             Suppressed.Clear();
             PauseAlign.Clear();
             LastSeekAtUtc.Clear();
-            Previous.Clear();
-            PreviousAtUtc = null;
+            ClearPreviousSnapshots();
             MissingSessionSinceUtc = null;
             SyncItemId = null;
             BarrierRetryAtUtc = null;
@@ -382,8 +454,7 @@ namespace Emby.Plugins.WatchTogether
             Suppressed.Clear();
             PauseAlign.Clear();
             LastSeekAtUtc.Clear();
-            Previous.Clear();
-            PreviousAtUtc = null;
+            ClearPreviousSnapshots();
             MissingSessionSinceUtc = null;
             SyncItemId = null;
             BarrierRetryAtUtc = null;
@@ -448,8 +519,7 @@ namespace Emby.Plugins.WatchTogether
             LastSeekAtUtc.Clear();
             if (!preserveStopIdentity)
             {
-                Previous.Clear();
-                PreviousAtUtc = null;
+                ClearPreviousSnapshots();
                 SyncItemId = null;
             }
             BarrierRetryAtUtc = null;

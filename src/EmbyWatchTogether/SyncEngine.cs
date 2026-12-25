@@ -629,8 +629,7 @@ namespace Emby.Plugins.WatchTogether
                 }
 
                 runtime.ResetToWaitingPreservingPrimaryItemTransitionCandidate();
-                runtime.Previous.Clear();
-                runtime.PreviousAtUtc = null;
+                runtime.ClearPreviousSnapshots();
                 runtime.MissingSessionSinceUtc = null;
                 runtime.Error = StoppedPlaybackError;
                 runtime.StopStartSequence = StoppedPlaybackFilter.LatestStartSequence;
@@ -2576,8 +2575,7 @@ namespace Emby.Plugins.WatchTogether
             runtime.RecordDiagnosticEvent(
                 "handoff_failed", null, RemoteCommands.PlayItem, "failed", null, null, now);
             runtime.ResetToWaiting();
-            runtime.Previous.Clear();
-            runtime.PreviousAtUtc = null;
+            runtime.ClearPreviousSnapshots();
             runtime.MissingSessionSinceUtc = null;
             runtime.SyncItemId = null;
             runtime.BarrierRetryAtUtc = null;
@@ -2905,6 +2903,7 @@ namespace Emby.Plugins.WatchTogether
             SessionSnapshot previous,
             SessionSnapshot current,
             DateTimeOffset previousAtUtc,
+            DateTimeOffset positionObservedAtUtc,
             DateTimeOffset now,
             DateTimeOffset? lastSeekAtUtc,
             long seekDetectionThresholdTicks)
@@ -2936,15 +2935,24 @@ namespace Emby.Plugins.WatchTogether
                 return false;
             }
 
-            double elapsedSeconds = Math.Max(0, (now - previousAtUtc).TotalSeconds);
+            double pollElapsedSeconds = Math.Max(0, (now - previousAtUtc).TotalSeconds);
+            double observedElapsedSeconds = Math.Max(
+                pollElapsedSeconds,
+                (now - positionObservedAtUtc).TotalSeconds);
             if (previous.IsPaused != current.IsPaused)
             {
                 // The exact pause/resume moment is unknown between snapshots.
                 // Treat every position between the stopped and fully elapsed
                 // natural projections as explainable by that transition.
+                // If playback progress went stale before pausing, allow
+                // natural advancement across the stale observation window;
+                // never project playback across a paused interval.
+                double transitionElapsedSeconds = previous.IsPaused
+                    ? pollElapsedSeconds
+                    : observedElapsedSeconds;
                 double naturalMin = previous.PositionTicks;
                 double naturalMax = naturalMin +
-                    elapsedSeconds * Math.Max(0, previous.PlaybackRate) *
+                    transitionElapsedSeconds * Math.Max(0, previous.PlaybackRate) *
                     SessionSnapshot.TicksPerSecond;
                 if (current.PositionTicks >= naturalMin &&
                     current.PositionTicks <= naturalMax)
@@ -2958,9 +2966,29 @@ namespace Emby.Plugins.WatchTogether
                 return distanceToNaturalInterval >= seekDetectionThresholdTicks;
             }
 
-            double expectedPosition = previous.ProjectPositionTicks(elapsedSeconds);
-            double difference = Math.Abs(current.PositionTicks - expectedPosition);
-            return difference >= seekDetectionThresholdTicks;
+            if (previous.IsPaused)
+            {
+                double difference = Math.Abs(current.PositionTicks - previous.PositionTicks);
+                return difference >= seekDetectionThresholdTicks;
+            }
+
+            // While playing, an unchanged PositionTicks across polls means the
+            // client either kept advancing without reporting progress yet (up
+            // to observedElapsedSeconds) or stalled/buffered before resuming
+            // (pollElapsedSeconds). Only jumps outside that natural interval
+            // by at least the threshold count as a manual seek.
+            double playingMin = previous.ProjectPositionTicks(pollElapsedSeconds);
+            double playingMax = previous.ProjectPositionTicks(observedElapsedSeconds);
+            if (current.PositionTicks >= playingMin &&
+                current.PositionTicks <= playingMax)
+            {
+                return false;
+            }
+
+            double distanceToPlayingInterval = current.PositionTicks < playingMin
+                ? playingMin - current.PositionTicks
+                : current.PositionTicks - playingMax;
+            return distanceToPlayingInterval >= seekDetectionThresholdTicks;
         }
 
         private static bool IsStoppedPlaybackWaitingError(string error) =>
@@ -5170,6 +5198,9 @@ namespace Emby.Plugins.WatchTogether
 
                 runtime.Pending.TryGetValue(user, out var pending);
                 var previousAt = runtime.PreviousAtUtc.Value;
+                var positionObservedAt = runtime.PreviousPositionObservedAtUtc.TryGetValue(user, out var observedAt)
+                    ? observedAt
+                    : previousAt;
                 var manualOrigin = pending?.IsManual == true ? pending.PlaybackSources?.FirstOrDefault() : null;
                 if (manualOrigin != null && old.ObservedAtUtc <= manualOrigin.ObservedAtUtc &&
                     current.ObservedAtUtc >= manualOrigin.ObservedAtUtc)
@@ -5178,6 +5209,7 @@ namespace Emby.Plugins.WatchTogether
                     // Compare only changes observed after that sample.
                     old = manualOrigin;
                     previousAt = now - (current.ObservedAtUtc - manualOrigin.ObservedAtUtc);
+                    positionObservedAt = previousAt;
                 }
 
                 runtime.Suppressed.TryGetValue(user, out var suppressed);
@@ -5245,7 +5277,7 @@ namespace Emby.Plugins.WatchTogether
                 // single, clearly out-of-band position jump is propagated.
                 runtime.LastSeekAtUtc.TryGetValue(user, out var lastSeekAtUtc);
                 long seekThresholdTicks = GetSeekDetectionThresholdTicks(runtime, user);
-                if (IsManualSeek(old, current, previousAt, now, lastSeekAtUtc, seekThresholdTicks))
+                if (IsManualSeek(old, current, previousAt, positionObservedAt, now, lastSeekAtUtc, seekThresholdTicks))
                 {
                     bool pendingSeek = pending != null &&
                         pending.Command == RemoteCommands.Seek;
@@ -5383,7 +5415,10 @@ namespace Emby.Plugins.WatchTogether
 
             AlignPausedPeers(runtime, room, snapshots, now);
 
-            runtime.RecordPreviousSnapshots(snapshots, now);
+            runtime.RecordPreviousSnapshots(
+                snapshots,
+                now,
+                preserveUnchangedPositionTimestamps: runtime.State == RoomState.Watching && seekChanges.Count == 0);
         }
 
         private bool TryObserveDriftAndMaybeRepair(

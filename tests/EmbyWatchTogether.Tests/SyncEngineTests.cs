@@ -4980,6 +4980,191 @@ namespace Emby.Plugins.WatchTogether.Tests
         }
 
         [Fact]
+        public void WatchingTick_DelayedProgressReport_DoesNotTriggerManualSeek()
+        {
+            var room = CreateRoom();
+            var engine = CreateEngine();
+            EnterWatching(engine, room);
+            _issuer.Issued.Clear();
+
+            // u1 reports every 0.5s while u2's progress stays frozen for 5.0s
+            // (simulating a brief network/progress reporting gap).
+            for (int step = 1; step <= 10; step++)
+            {
+                double elapsed = step * 0.5;
+                SetCandidates(
+                    Snapshot("s1", "u1", paused: false, position: (long)((50.0 + elapsed) * SessionSnapshot.TicksPerSecond)),
+                    Snapshot("s2", "u2", paused: false, position: 50 * SessionSnapshot.TicksPerSecond));
+                _clock.Advance(0.5);
+                engine.PollOnce(_clock.Now);
+            }
+
+            // At t = 5.2s, u2 catches up with its natural playback position (55.2s).
+            SetCandidates(
+                Snapshot("s1", "u1", paused: false, position: (long)(55.2 * SessionSnapshot.TicksPerSecond)),
+                Snapshot("s2", "u2", paused: false, position: (long)(55.2 * SessionSnapshot.TicksPerSecond)));
+            _clock.Advance(0.2);
+            engine.PollOnce(_clock.Now);
+
+            Assert.Equal(RoomState.Watching, _rooms.GetRuntime(room.Id).State);
+            Assert.Empty(_issuer.Issued);
+        }
+
+        [Fact]
+        public void WatchingTick_BufferingStallThenResume_DoesNotTriggerManualSeek()
+        {
+            var room = CreateRoom();
+            var engine = CreateEngine();
+            EnterWatching(engine, room);
+            _issuer.Issued.Clear();
+
+            // u2 stalls at 50s while buffering for 6.0s; u1 keeps advancing.
+            for (int step = 1; step <= 12; step++)
+            {
+                double elapsed = step * 0.5;
+                SetCandidates(
+                    Snapshot("s1", "u1", paused: false, position: (long)((50.0 + elapsed) * SessionSnapshot.TicksPerSecond)),
+                    Snapshot("s2", "u2", paused: false, position: 50 * SessionSnapshot.TicksPerSecond));
+                _clock.Advance(0.5);
+                engine.PollOnce(_clock.Now);
+            }
+
+            // u2 resumes from buffering at 50.5s; must not be mistaken for a
+            // backward manual seek anchoring the room back to u2.
+            SetCandidates(
+                Snapshot("s1", "u1", paused: false, position: (long)(56.2 * SessionSnapshot.TicksPerSecond)),
+                Snapshot("s2", "u2", paused: false, position: (long)(50.5 * SessionSnapshot.TicksPerSecond)));
+            _clock.Advance(0.2);
+            engine.PollOnce(_clock.Now);
+
+            Assert.Equal(RoomState.Watching, _rooms.GetRuntime(room.Id).State);
+            Assert.Empty(_issuer.Issued);
+        }
+
+        [Theory]
+        [InlineData(60.0)]
+        [InlineData(45.0)]
+        public void WatchingTick_DelayedProgressReport_RealSeekStillTriggersBarrier(double seekedPositionSeconds)
+        {
+            var room = CreateRoom();
+            var engine = CreateEngine();
+            EnterWatching(engine, room);
+            _issuer.Issued.Clear();
+
+            for (int step = 1; step <= 10; step++)
+            {
+                double elapsed = step * 0.5;
+                SetCandidates(
+                    Snapshot("s1", "u1", paused: false, position: (long)((50.0 + elapsed) * SessionSnapshot.TicksPerSecond)),
+                    Snapshot("s2", "u2", paused: false, position: 50 * SessionSnapshot.TicksPerSecond));
+                _clock.Advance(0.5);
+                engine.PollOnce(_clock.Now);
+            }
+
+            // A jump clearly outside [50.2s, 55.2s] by >= 4s still counts as a manual seek.
+            SetCandidates(
+                Snapshot("s1", "u1", paused: false, position: (long)(55.2 * SessionSnapshot.TicksPerSecond)),
+                Snapshot("s2", "u2", paused: false, position: (long)(seekedPositionSeconds * SessionSnapshot.TicksPerSecond)));
+            _clock.Advance(0.2);
+            engine.PollOnce(_clock.Now);
+
+            var runtime = _rooms.GetRuntime(room.Id);
+            Assert.Equal(RoomState.Barrier, runtime.State);
+            Assert.Equal("u2", runtime.Barrier.AnchorUserId);
+        }
+
+        [Fact]
+        public void WatchingTick_DelayedProgressReportThenPause_PropagatesPauseWithoutManualSeek()
+        {
+            var room = CreateRoom();
+            var engine = CreateEngine();
+            EnterWatching(engine, room);
+            _issuer.Issued.Clear();
+
+            for (int step = 1; step <= 10; step++)
+            {
+                double elapsed = step * 0.5;
+                SetCandidates(
+                    Snapshot("s1", "u1", paused: false, position: (long)((50.0 + elapsed) * SessionSnapshot.TicksPerSecond)),
+                    Snapshot("s2", "u2", paused: false, position: 50 * SessionSnapshot.TicksPerSecond));
+                _clock.Advance(0.5);
+                engine.PollOnce(_clock.Now);
+            }
+
+            // u2 pauses after 5.2s of stale reports at its natural position 55.0s.
+            SetCandidates(
+                Snapshot("s1", "u1", paused: false, position: (long)(55.2 * SessionSnapshot.TicksPerSecond)),
+                Snapshot("s2", "u2", paused: true, position: (long)(55.0 * SessionSnapshot.TicksPerSecond)));
+            _clock.Advance(0.2);
+            engine.PollOnce(_clock.Now);
+
+            var runtime = _rooms.GetRuntime(room.Id);
+            Assert.Equal(RoomState.Watching, runtime.State);
+            Assert.Contains(_issuer.Issued, i => i.userId == "u1" && i.command == RemoteCommands.Pause);
+            Assert.DoesNotContain(_issuer.Issued, i => i.command == RemoteCommands.Seek);
+        }
+
+        [Fact]
+        public void WatchingTick_PausedForLongTimeThenResumeAndSeek_StillTriggersManualSeek()
+        {
+            var room = CreateRoom();
+            var engine = CreateEngine();
+            EnterWatchingPaused(engine, room, 50);
+            _issuer.Issued.Clear();
+
+            // Both remain paused at 50s for 60s with fresh session activity.
+            for (int step = 1; step <= 60; step++)
+            {
+                _clock.Advance(1.0);
+                SetCandidates(
+                    Snapshot("s1", "u1", paused: true, position: 50 * SessionSnapshot.TicksPerSecond, lastActivityDateUtc: _clock.Now),
+                    Snapshot("s2", "u2", paused: true, position: 50 * SessionSnapshot.TicksPerSecond, lastActivityDateUtc: _clock.Now));
+                engine.PollOnce(_clock.Now);
+            }
+
+            // u1 resumes and jumps to 70s in one update; paused duration must
+            // not be projected as playback.
+            _clock.Advance(0.5);
+            SetCandidates(
+                Snapshot("s1", "u1", paused: false, position: 70 * SessionSnapshot.TicksPerSecond, lastActivityDateUtc: _clock.Now),
+                Snapshot("s2", "u2", paused: true, position: 50 * SessionSnapshot.TicksPerSecond, lastActivityDateUtc: _clock.Now));
+            engine.PollOnce(_clock.Now);
+
+            var runtime = _rooms.GetRuntime(room.Id);
+            Assert.Equal(RoomState.Barrier, runtime.State);
+            Assert.Equal("u1", runtime.Barrier.AnchorUserId);
+        }
+
+        [Theory]
+        [InlineData(56.0)]
+        [InlineData(46.0)]
+        public void WatchingTick_NormalOneSecondHeartbeat_FiveSecondSkipStillTriggersBarrier(double seekedPositionSeconds)
+        {
+            var room = CreateRoom();
+            var engine = CreateEngine();
+            EnterWatching(engine, room);
+            _issuer.Issued.Clear();
+
+            // Intervening 0.5s poll with unchanged position before the 1s client tick.
+            SetCandidates(
+                Snapshot("s1", "u1", paused: false, position: 50 * SessionSnapshot.TicksPerSecond),
+                Snapshot("s2", "u2", paused: false, position: 50 * SessionSnapshot.TicksPerSecond));
+            _clock.Advance(0.5);
+            engine.PollOnce(_clock.Now);
+
+            // At t = 1.0s (natural position 51s), u1 skips +5s (56s) or -5s (46s).
+            SetCandidates(
+                Snapshot("s1", "u1", paused: false, position: (long)(seekedPositionSeconds * SessionSnapshot.TicksPerSecond)),
+                Snapshot("s2", "u2", paused: false, position: 51 * SessionSnapshot.TicksPerSecond));
+            _clock.Advance(0.5);
+            engine.PollOnce(_clock.Now);
+
+            var runtime = _rooms.GetRuntime(room.Id);
+            Assert.Equal(RoomState.Barrier, runtime.State);
+            Assert.Equal("u1", runtime.Barrier.AnchorUserId);
+        }
+
+        [Fact]
         public void WatchingTick_PausePropagation_AlignsFollower()
         {
             var room = CreateRoom();
@@ -6580,8 +6765,6 @@ namespace Emby.Plugins.WatchTogether.Tests
             SetCandidates(
                 Snapshot("s1", "u1", paused: false, position: positionTicks),
                 Snapshot("s2", "u2", paused: false, position: positionTicks));
-            _clock.Advance(1);
-            engine.PollOnce(_clock.Now);
             _clock.Advance(1);
             engine.PollOnce(_clock.Now);
 
