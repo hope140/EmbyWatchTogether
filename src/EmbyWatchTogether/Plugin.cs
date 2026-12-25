@@ -26,6 +26,7 @@ namespace Emby.Plugins.WatchTogether
         /// </summary>
         public static Plugin Instance { get; private set; }
 
+        private GitHubTokenStore _githubTokenStore;
         private readonly IServerConfigurationManager _serverConfiguration;
         private readonly object _configurationLock = new object();
 
@@ -66,6 +67,24 @@ namespace Emby.Plugins.WatchTogether
 
         public IServerApplicationHost ApplicationHost { get; internal set; }
 
+        /// <summary>
+        /// The token store is created only after Emby has assigned the plugin
+        /// data directory. Keeping it separate from PluginConfiguration also
+        /// prevents the token from being returned by the generic settings API.
+        /// </summary>
+        public GitHubTokenStore GitHubTokens
+        {
+            get
+            {
+                if (_githubTokenStore == null && !string.IsNullOrWhiteSpace(DataFolderPath))
+                {
+                    _githubTokenStore = new GitHubTokenStore(DataFolderPath);
+                }
+
+                return _githubTokenStore;
+            }
+        }
+
         public override void UpdateConfiguration(BasePluginConfiguration configuration)
         {
             var pluginConfiguration = configuration as PluginConfiguration;
@@ -77,6 +96,9 @@ namespace Emby.Plugins.WatchTogether
             SyncEngineOptions options;
             lock (_configurationLock)
             {
+                // Settings may have been read before an installation completed.
+                // Pending update state belongs only to the installer.
+                pluginConfiguration.PendingUpdateVersion = Configuration?.PendingUpdateVersion;
                 base.UpdateConfiguration(pluginConfiguration);
                 options = SyncEngineOptions.From(pluginConfiguration);
             }
@@ -84,6 +106,23 @@ namespace Emby.Plugins.WatchTogether
             ConfigurationChanged?.Invoke(
                 this,
                 new PluginConfigurationChangedEventArgs(options));
+        }
+
+        internal void SavePendingUpdateVersion(string version)
+        {
+            lock (_configurationLock)
+            {
+                var configuration = Configuration;
+                if (configuration == null)
+                {
+                    base.UpdateConfiguration(new PluginConfiguration { PendingUpdateVersion = version });
+                }
+                else
+                {
+                    configuration.PendingUpdateVersion = version;
+                    SaveConfiguration();
+                }
+            }
         }
 
         /// <summary>
