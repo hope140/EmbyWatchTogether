@@ -11,7 +11,7 @@
 | 通道 | 下载 | 适合谁 |
 | --- | --- | --- |
 | 正式版 | [v1.8.1.0](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.0) · [说明](docs/releases/v1.8.1.0.md) | 首次安装、日常使用 |
-| 测试版 | [v1.8.1.8](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.8) · [说明](docs/releases/v1.8.1.8.md) | 优化多房间调度、按需唤醒、长时运行内存与诊断准确性，需手动更新 |
+| 测试版 | [v1.8.1.9](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.9) · [说明](docs/releases/v1.8.1.9.md) | 恢复内置 GitHub 签名更新任务、更新通道与可选 Token 设置，并包含 v1.8.1.8 全部同步与诊断改进 |
 
 ## 安装
 

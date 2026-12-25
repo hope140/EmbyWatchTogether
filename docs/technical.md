@@ -4,21 +4,24 @@
 
 ## 配置与运行时参数
 
-插件配置模型见 [`PluginConfiguration.cs`](../src/EmbyWatchTogether/PluginConfiguration.cs)，以下 4 项保存后通过 `Plugin.ConfigurationChanged` 热更新，下一轮轮询生效并立即唤醒等待中的循环：
+插件配置模型见 [`PluginConfiguration.cs`](../src/EmbyWatchTogether/PluginConfiguration.cs)，以下同步参数保存后通过 `Plugin.ConfigurationChanged` 热更新，下一轮轮询生效并立即唤醒等待中的循环；`UpdateChannel` 供更新计划任务读取，`PendingUpdateVersion` 仅作为安装器内部待重启状态由配置锁保护：
 
 | 配置项 | 默认值 | 说明 |
 | --- | --- | --- |
+| `UpdateChannel` | `"stable"` | 自动更新通道（`stable` 仅正式版；`beta` 同时接收测试版与更高正式版，未知值回退 `stable`） |
 | `PollIntervalSeconds` | `0.5` | 会话轮询间隔（秒，范围 `0.05`–`60`），不开启周期性漂移 Seek |
 | `PauseOtherOnPlaybackStop` | `true` | 一方确认停止播放时暂停另一方 |
 | `NotifyOtherOnPlaybackStop` | `true` | 一方确认停止播放时向另一方发送提示 |
 | `NotifyOnSyncActions` | `true` | 同步完成、重试或管理操作时发送自动提示（不影响管理员主动发送的自定义消息） |
+| `PendingUpdateVersion` | `null` | 内部状态：已交由 Emby 安装、等待下次重启生效的版本号（普通设置提交不会覆盖） |
 
-旧版本遗留的 `Enabled`、`MaxRuntimeDifferenceSeconds`、`SeekToleranceSeconds`、`BarrierSeekTimeoutSeconds`、`StaleSessionTimeoutSeconds` 以及内置 GitHub 更新相关字段已移除，旧配置文件中的多余字段由序列化器自动忽略。
+旧版本遗留的 `Enabled`、`MaxRuntimeDifferenceSeconds`、`SeekToleranceSeconds`、`BarrierSeekTimeoutSeconds`、`StaleSessionTimeoutSeconds` 字段已移除，旧配置文件中的多余字段由序列化器自动忽略；GitHub Token 不写入 `PluginConfiguration`。
 
 ## 运行时持久化与生命周期
 
 - **`rooms.json`**：存放于 Emby 插件数据目录，仅持久化房间元数据。写入采用先写候选文件、再通过 `File.Replace` 替换并保留 `.bak` 的方式；文件损坏时报告错误而不静默覆盖。
 - **`notification-languages.json`**：按用户账号持久化最近一次页面提交的通知语言偏好，无记录或读取失败时默认简体中文。
+- **`github-token.json`**：由 `GitHubTokenStore` 独立存放于插件数据目录，仅用于管理员配置的只读 GitHub fine-grained token；不进入通用插件配置，API 只返回配置状态而不回显明文。
 - **纯内存状态**：`RoomInvitationManager` 待接受邀请、选中会话快照、Pending/Suppressed、Handoff、Barrier、Recovering、漂移统计与诊断事件环（每房间最多 500 条去重事件，导出最近 50 条）仅驻留内存，房间删除或服务器重启后清空。
 
 ## REST API
@@ -44,6 +47,9 @@
 | `POST` | `/WatchTogether/NotificationLanguage` | 已认证 | 保存当前账号的自动播放通知语言偏好 |
 | `GET` | `/WatchTogether/Users` | 管理员 | 读取服务器用户列表供建房选择 |
 | `GET` | `/WatchTogether/Info` | 管理员 | 读取当前插件版本与仓库地址 |
+| `GET` | `/WatchTogether/GitHubToken` | 管理员 | 读取 GitHub Token 配置状态（仅返回 `Configured`，不回显明文） |
+| `POST` | `/WatchTogether/GitHubToken` | 管理员 | 保存用于 `beta` 更新查询的只读 GitHub Token |
+| `DELETE` | `/WatchTogether/GitHubToken` | 管理员 | 清除已保存的 GitHub Token |
 
 ## 构建、测试与打包
 
@@ -70,10 +76,13 @@ dist/EmbyWatchTogether.zip
 
 `build.ps1` 使用 `.publish/` 作为临时发布目录，并校验 `-OutputDirectory` 必须避开仓库源码、测试、脚本、文档、协作配置和符号链接/reparse point；可传 `-ValidatePathsOnly` 只读预检。
 
-## 签名发布与目录更新
+## 签名发布与自动更新
 
-版本号格式、通道规则与发版检查见[版本号规则](versioning.md)，审核式云端发布流程见[发布请求](release-requests.md)。插件运行时不自行检查 GitHub 或替换 DLL，上架 Emby 插件目录后由 Emby Server 管理更新；GitHub 签名产物仅用于公开分发与独立验签。
+版本号格式、通道规则与发版检查见[版本号规则](versioning.md)，审核式云端发布流程见[发布请求](release-requests.md)。插件内置 Emby 计划任务 **Watch Together → Update Plugin** 执行签名更新：
 
+- `stable` 通道直接访问 `releases/latest/download/<asset>` 固定资产，不调用 GitHub REST API；`beta` 通道通过 GitHub Releases API（20 秒超时，可选携带管理员配置的只读 fine-grained token）在非 draft stable 与 prerelease 中选择最高规范版本，再按精确 tag 下载固定资产（60 秒超时，固定资产下载不携带 Token）。
+- 两种通道均通过 `ReleaseSignatureVerifier` 与 `ReleaseTrustStore`（内置生产公钥 `prod-2026-08`）严格校验 canonical manifest（UTF-8/LF）、RSA PKCS#1 v1.5 + SHA-256 签名、流式 SHA-256、文件大小与程序集身份，任一失败均 fail closed。
+- 验证通过后交由 Emby 插件安装器排队安装并在下次重启生效，插件不自行覆写 DLL 或重启服务器；已安装版本写入 `PendingUpdateVersion`，重启前不重复安装。
 - `scripts/release/New-ReleaseSigningKey.ps1`：在仓库外生成 RSA PKCS#8 私钥与 `RSAKeyValue` 公钥。
 - `scripts/release/Sign-ReleaseManifest.ps1`：校验 DLL 身份、计算 SHA-256 并生成 canonical manifest 与 detached signature。
 - `.github/workflows/release.yml`：支持手动 `workflow_dispatch` 与 `release-request.yml` 复用的 `workflow_call`，校验四段版本、分支与通道匹配、两份 README 及发布索引链接，构建测试签名后发布四个固定资产（不部署服务器）。

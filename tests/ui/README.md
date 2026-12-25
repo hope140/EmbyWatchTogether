@@ -30,7 +30,7 @@ try {
 
 ## 覆盖范围（`specs/`）
 
-- **核心页面、主题与多语言**：`watchtogether.spec.js`、`cinema-ui.spec.js`、`page-headings.spec.js`、`action-copy.spec.js`、`select-controls.spec.js`（浅/深/HSL 主题、320–1920px 响应式、10 种界面语言、3 个原生单选控件及跨宿主箭头定位、`host=missing` 回退）。
+- **核心页面、主题与多语言**：`watchtogether.spec.js`、`cinema-ui.spec.js`、`page-headings.spec.js`、`action-copy.spec.js`、`select-controls.spec.js`（浅/深/HSL 主题、320–1920px 响应式、10 种界面语言、4 个原生单选控件及跨宿主箭头定位、`host=missing` 回退）。
 - **权限、后台与生命周期**：`role-access.spec.js`、`admin-preview.spec.js`、`page-actions.spec.js`、`room-auto-refresh.spec.js`、`room-membership-refresh.spec.js`（普通用户与管理员视图隔离、`Scope=mine|all`、前台 1 秒轮询与后台暂停、账号/服务器切换与离页迟到响应清理）。
 - **媒体、头像与诊断**：`native-media.spec.js`、`avatars.spec.js`、`diagnostic-disclosure.spec.js`、`stop-recovery.spec.js`（媒体查询门槛与 10 秒新鲜度、同源背景图与成员头像校验、诊断展开/脱敏导出、停止后大进度差恢复指引）。
 - **操作确认与反馈分层**：`confirmation.spec.js`、`create-feedback.spec.js`、`optional-name.spec.js`、`rooms-feedback.spec.js`、`toast-form.spec.js`、`config-save-stages.spec.js`（宿主异步 `confirm` 与禁用 `window.confirm`、创建/列表刷新/toast 独立反馈、配置保存读取/提交/回读三阶段）。

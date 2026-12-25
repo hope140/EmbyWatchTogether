@@ -54,7 +54,7 @@ Git tag：v1.6.0.5
 - `beta` 只用于 `beta` 测试发布；`beta` workflow 创建 GitHub prerelease。
 - 手动运行 workflow 时必须选择 `channel` 并提供规范数字 tag。workflow 会拒绝未知 channel，以及 `stable` 从非 `main` 或 `beta` 从非 `beta` 触发的请求。
 - channel 只改变 Release 通道标记，不改变 tag、manifest 的 `tag`/`version` 约束或四个固定签名资产名称；不得使用 `-beta` 等版本后缀。
-- GitHub prerelease 不会成为 `releases/latest`。GitHub 的 stable 与 beta 是发布通道；v1.8.1.2 起插件不再自行检查 GitHub。Emby 目录上架前手动安装，上架后由 Emby Server 管理更新。
+- GitHub prerelease 不会成为 `releases/latest`。正式版 `v1.8.1.0` 及测试版 `v1.8.1.9` 起均使用插件内置签名 GitHub 更新器（`stable` 仅检查 `releases/latest/download`，`beta` 通过 GitHub Releases API 选择非 draft 最高规范版本，经验签后交由 Emby 插件安装器在重启后生效）；仅 `v1.8.1.2`–`v1.8.1.8` 历史测试版需手动替换 DLL 一次。
 
 ## 内部预览
 

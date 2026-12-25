@@ -17,9 +17,11 @@ SessionBridge ──> SessionBridgeSnapshotProvider ──> SessionSelector
         └──── SessionBridgeCommandIssuer <──────── SyncEngine
 
 Plugin ──> WatchTogetherEntryPoint ──> RoomManager ──> RoomStore (rooms.json)
-                                  ├──> RoomInvitationManager (memory)
-                                  ├──> NotificationLanguageStore (notification-languages.json)
-                                  └──> WatchTogetherService + embedded Web UI
+      │                           ├──> RoomInvitationManager (memory)
+      │                           ├──> NotificationLanguageStore (notification-languages.json)
+      │                           └──> WatchTogetherService + embedded Web UI
+      ├──> GitHubTokenStore (github-token.json)
+      └──> WatchTogetherUpdateTask ──> PluginUpdateManager ──> GitHubReleaseClient + ReleaseSignatureVerifier
 ```
 
 - **`SessionBridge`**：将 Emby 会话与播放事件适配为快照、远程命令与立即轮询唤醒；`SendPlayItemAsync` 封装 Emby `SendPlayCommand` 请求会话打开目标 Item。内置命令发送器对外只返回稳定错误码，底层异常仅写入服务器日志。
@@ -31,6 +33,7 @@ Plugin ──> WatchTogetherEntryPoint ──> RoomManager ──> RoomStore (ro
 - **`SyncNotificationDispatcher`**：每引擎单发送 worker 与按需唤醒 Timer，队列上限 64 条、单调时钟寿命 10 秒。发送前在房间 gate 内复核房间、服务器、成员、Session/Item、快照保护、通知开关与业务语义，门外发送，不修改同步状态。停止时清空队列并取消在途请求，不等待阻塞的取消回调。管理员主动 `Message` 不受自动通知开关限制。取舍见 [ADR-005](adr/005-sync-notification-dispatch.md)。
 - **`WatchTogetherService`**：提供 REST 接口并在服务端独立校验认证、管理员权限、成员关系与房间初始化状态；房间响应只含当前房间两名参与者的受限摘要，不暴露全站用户目录。`GET /WatchTogether/Rooms/{Id}/Diagnostics` 在房间 gate 内返回只读、有界、脱敏的内存诊断 DTO（`userA`/`userB` 别名、短 hash、稳定错误码，不含用户名/GUID/Token/路径/异常文本）。
 - **多语言与通知语言**：页面打开时向 `/WatchTogether/NotificationLanguage` 提交当前界面语言，按账号持久化于 `notification-languages.json`（无记录或读取失败默认简体中文，同账号多设备以最后成功保存为准）；固定播放通知按接收者语言翻译，管理员自定义消息保留原文。
+- **配置锁与内置更新任务**：`Plugin` 的普通设置保存与安装后的 `PendingUpdateVersion` 持久化共用配置锁；普通设置提交保留当前内部 `PendingUpdateVersion`，更新管理器仅在安装确认后写入待重启版本。`WatchTogetherUpdateTask` 的管理员更新提示通过按 `ISessionManager` 共享的有界发送槽位执行（最多等待 5 秒），提示失败或超时不阻断安装、不改写已安装事实。
 
 ## 同步状态机与核心不变量
 
@@ -44,14 +47,14 @@ Plugin ──> WatchTogetherEntryPoint ──> RoomManager ──> RoomStore (ro
 
 ## 嵌入式 UI
 
-- **页面与缓存键**：共享嵌入式 HTML/AMD 控制器拆分为房间、创建与邀请、设置、后台管理（仅管理员）四页，当前页面与控制器键为 `WatchTogetherRoomsV44`、`WatchTogetherInviteV44`、`WatchTogetherSettingsV44`、`WatchTogetherAdminV44` 与 `WatchTogetherNativeV44.js`（仅房间页注册到用户菜单；菜单名按服务器 `UICulture` 显示“同映”或“Watch Together”）。修改嵌入 HTML/JS 时须同步递增这些键。
-- **权限与生命周期**：页面通过 `getCurrentUser({ enableCache: false })` 核对当前用户 ID 与 `Policy.IsAdministrator` 后再注册 `mainTabsManager` 标签；角色读取失败不授予管理权限，仅管理员请求 `/WatchTogether/Users`。所有异步回写、确认对话框、图片事件和离页清理均绑定页面代次、账号与服务器身份；清理时同步恢复静态操作按钮状态。
-- **布局与控件**：沿用宿主 `readOnlyContent auto-center` 侧栏对齐，在插件作用域扩展至最大 1180px，窄屏堆叠单列；表单控件使用宿主原生 `emby-input`、`emby-select`（3 个单选控件）、`emby-checkbox`、`emby-button`（保留动态构造类，显式 flex 居中，普通操作 `raised raised-outline`，主操作 `raised button-submit`）。
+- **页面与缓存键**：共享嵌入式 HTML/AMD 控制器拆分为房间、创建与邀请、设置、后台管理（仅管理员）四页，当前页面与控制器键为 `WatchTogetherRoomsV45`、`WatchTogetherInviteV45`、`WatchTogetherSettingsV45`、`WatchTogetherAdminV45` 与 `WatchTogetherNativeV45.js`（仅房间页注册到用户菜单；菜单名按服务器 `UICulture` 显示“同映”或“Watch Together”）。修改嵌入 HTML/JS 时须同步递增这些键。
+- **权限与生命周期**：页面通过 `getCurrentUser({ enableCache: false })` 核对当前用户 ID 与 `Policy.IsAdministrator` 后再注册 `mainTabsManager` 标签；角色读取失败不授予管理权限，仅管理员请求 `/WatchTogether/Users` 与 `/WatchTogether/GitHubToken`（Token 不回显，离页清空敏感输入）。所有异步回写、确认对话框、图片事件和离页清理均绑定页面代次、账号与服务器身份；清理时同步恢复静态操作按钮状态。
+- **布局与控件**：沿用宿主 `readOnlyContent auto-center` 侧栏对齐，在插件作用域扩展至最大 1180px，窄屏堆叠单列；表单控件使用宿主原生 `emby-input`、`emby-select`（4 个单选控件）、`emby-checkbox`、`emby-button`（保留动态构造类，显式 flex 居中，普通操作 `raised raised-outline`，主操作 `raised button-submit`）。
 - **轮询、媒体与反馈**：房间页请求 `Scope=mine`，后台页请求 `Scope=all&IncludePlayback=true`，前台每秒轮询、后台暂停并按路径去重。房间片名与背景图在严格状态/成员/同 Item 校验及 10 秒新鲜度内通过当前用户 `getItem` 与同源 `getImageUrl` 读取；头像仅取当前房间两名成员并经同源 `getUserImageUrl` 加载，失败回退首字并在代次内抑制重试。片名与图片地址不进入诊断导出。创建结果、列表刷新错误与配置保存三阶段（读取/提交/回读）分别独立反馈。
 
-## 发布信任边界
+## 发布与更新信任边界
 
-插件运行时不联网检查 GitHub，也不下载或替换自身 DLL；上架 Emby 官方插件目录后由 Emby Server 负责更新。GitHub Actions 的签名发布流程同时支持手动 `workflow_dispatch` 与[审核式发布请求 PR](release-requests.md)（独立 checkout 受信任控制器与源码，复用 `release` Environment 与串行锁，不覆盖已有 tag 或 Release），取舍见 [ADR-004](adr/004-reviewed-release-requests.md)。
+插件通过 Emby 计划任务 `Watch Together → Update Plugin`（`WatchTogetherUpdateTask` / `PluginUpdateManager` / `GitHubReleaseClient`）检查与安装来自 GitHub Releases 的签名更新：`stable` 仅通过固定 `releases/latest/download/<asset>` 地址获取正式版，`beta` 通过 GitHub Releases API 在非 draft stable 与 prerelease 中选择最高规范版本（可选附带只读 GitHub Token，固定资产下载与 `stable` 不携带 Token）。两种通道均须通过 `ReleaseSignatureVerifier` 与 `ReleaseTrustStore`（内置生产公钥 `prod-2026-08`）对 canonical manifest、RSA PKCS#1 v1.5 + SHA-256 签名、流式 SHA-256、文件大小与程序集身份的 fail closed 校验；校验通过后交由 Emby 插件安装器在下次重启时替换 DLL（插件不自行覆写 DLL 或重启服务器）。GitHub Actions 的签名发布流程同时支持手动 `workflow_dispatch` 与[审核式发布请求 PR](release-requests.md)（独立 checkout 受信任控制器与源码，复用 `release` Environment 与串行锁，不覆盖已有 tag 或 Release），取舍见 [ADR-004](adr/004-reviewed-release-requests.md)。
 
 ## 证据与维护
 

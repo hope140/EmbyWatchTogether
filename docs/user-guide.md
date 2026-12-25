@@ -15,8 +15,8 @@
 
 ### 管理、更新与语言
 
-- 「后台管理」可查看全部房间、双方播放状态和主用户进度，也可结束同步。「设置」可调整一方停止时是否暂停另一方、停止提示和同步操作提示。这三项默认开启，保存后在下一轮同步生效。
-- 正式版 v1.8.1.0 保留 **控制台 → 计划任务 → Watch Together → Update Plugin**。测试版 v1.8.1.2 已移除该任务和 GitHub 相关设置，尚未上架 Emby 插件目录，请[手动替换 DLL](../README.md#安装)。上架后由 Emby Server 管理更新。
+- 「后台管理」可查看全部房间、双方播放状态和主用户进度，也可结束同步。「设置」可调整一方停止时是否暂停另一方、停止提示、同步操作提示、更新通道（`stable` / `beta`）以及可选的只读 GitHub Token（缓解测试版查询限流，保存后不回显）。播放通知开关保存后在下一轮同步生效。
+- 正式版 v1.8.1.0 与测试版 v1.8.1.9 起均内置 **控制台 → 计划任务 → Watch Together → Update Plugin** 自动检查并安装签名更新，安装后重启 Emby 生效。若当前运行的是历史测试版 v1.8.1.2–v1.8.1.8，请先[手动替换 DLL](../README.md#安装)升级到 v1.8.1.9，之后即可继续自动更新。
 - 界面优先跟随 Emby 语言，取不到时尝试页面和浏览器语言。支持简体中文、繁体中文、英语、日语、韩语、俄语、法语、德语、西班牙语、巴西葡萄牙语；不支持的语言回退到英语。更改 Emby 语言后重新打开插件页即可。
 - 播放通知沿用账号最近成功打开插件页时的语言，未保存过则用简体中文；同账号多设备以最后一次成功保存为准。管理员自定义文字保留原文。默认房间名在创建时确定，通过邀请码建房则按接受方页面的语言生成，不随之后的语言切换改名。
 
@@ -39,8 +39,8 @@
 
 ### Administration, updates, and language
 
-- **Administration** shows all rooms, both players’ status, and the primary user’s progress. It can also end sync. **Settings** controls whether stopping pauses the other player, stop notices, and sync notices. All three are on by default; changes apply on the next sync cycle.
-- Stable v1.8.1.0 keeps **Dashboard → Scheduled Tasks → Watch Together → Update Plugin**. Beta v1.8.1.2 removes that task and the GitHub settings. It is not listed in the Emby plugin catalog yet, so [replace the DLL manually](../README.en.md#install). Once listed, Emby Server will handle updates.
+- **Administration** shows all rooms, both players’ status, and the primary user’s progress. It can also end sync. **Settings** controls whether stopping pauses the other player, stop notices, sync notices, the update channel (`stable` / `beta`), and an optional read-only GitHub token (for beta API rate limits; never shown after saving). Playback setting changes apply on the next sync cycle.
+- Stable v1.8.1.0 and beta v1.8.1.9 onward include **Dashboard → Scheduled Tasks → Watch Together → Update Plugin** to check and install signed GitHub updates (restart Emby after installation). If you are on beta v1.8.1.2–v1.8.1.8, [replace the DLL manually](../README.en.md#install) once to reach v1.8.1.9 and resume automatic updates.
 - The interface uses Emby’s language when available, otherwise the page or browser language. Supported languages are Simplified Chinese, Traditional Chinese, English, Japanese, Korean, Russian, French, German, Spanish, and Brazilian Portuguese. Unsupported languages fall back to English. Reopen the plugin page after changing Emby’s language.
 - Playback notices use the language from the account’s last successful plugin page visit. The latest successful save wins across devices; the default is Simplified Chinese. Custom administrator messages are unchanged. Default room names are set at creation, using the accepting page’s language for invite-created rooms. Changing languages later does not rename a room.
 

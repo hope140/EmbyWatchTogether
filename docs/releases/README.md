@@ -8,7 +8,7 @@
 
 ## 当前测试版
 
-- [v1.8.1.8 测试版说明](v1.8.1.8.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.8)。优化多房间接力调度、按需唤醒、长时运行内存边界、状态查询减锁与诊断准确性，缓存键升至 `V44`。
+- [v1.8.1.9 测试版说明](v1.8.1.9.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.9)。恢复内置 GitHub 签名自动更新（计划任务、更新通道与可选 GitHub Token 设置，支持 10 种界面语言），缓存键升至 `V45`。
 
 ## 历史正式版
 
@@ -30,6 +30,7 @@
 
 ## 历史测试版
 
+- [v1.8.1.8](v1.8.1.8.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.8)：优化多房间接力调度、按需唤醒、长时运行内存边界、状态查询减锁与诊断准确性。
 - [v1.8.1.7](v1.8.1.7.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.7)：完善起播位置就绪超时、暂停对齐停稳目标与不可用状态清理。
 - [v1.8.1.6](v1.8.1.6.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.6)：主控暂停时被控播放态入房先确认推进再定格暂停。
 - [v1.8.1.5](v1.8.1.5.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.5)：修复同账号多设备同影片来回切换，统一用户 ID 大小写比较。
