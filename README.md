@@ -13,7 +13,7 @@
 | 通道 | 当前版本 | 适合谁 |
 | --- | --- | --- |
 | 正式版 | [v1.8.1.0](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.0) · [说明](docs/releases/v1.8.1.0.md) | 首次安装和日常使用 |
-| 测试版 | [v1.8.1.9](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.9) · [说明](docs/releases/v1.8.1.9.md) | 体验最新改动，恢复内置签名更新 |
+| 测试版 | [v1.8.1.11](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.11) · [说明](docs/releases/v1.8.1.11.md) | 修复多设备误控和重新同步跟随旧影片的问题，减少意外暂停 |
 
 首次安装请选择正式版。支持简繁中文、英文、日语、韩语、俄语、法语、德语、西班牙语和巴西葡萄牙语。查看[全部版本说明](docs/releases/README.md)和[客户端兼容性记录](docs/client-compatibility.md)。
 
@@ -31,6 +31,8 @@
 3. 启动 Emby Server，在 **Dashboard → Plugins → Watch Together** 确认插件及设置页可用。
 
 升级前建议备份旧 DLL，方便回滚。安装包为单 DLL，无需复制源码或运行旁车进程。
+
+从 v1.8.1.2 至 v1.8.1.8 的测试版升级时，请按上述步骤手动替换 DLL。v1.8.1.9 起恢复了内置签名更新，可通过[计划任务](#设置与更新)安装后续版本。
 
 ## 开始一起观看
 
