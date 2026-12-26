@@ -32,6 +32,10 @@ namespace Emby.Plugins.WatchTogether
         // stale snapshot for a slow client is not mistaken for a manual seek.
         public const double SeekDetectionFloorSeconds = 4.0;
 
+        // An intermediate progress report may be followed by the rest of the
+        // same delayed update. Do not carry this allowance into ordinary playback.
+        internal const double ProgressCatchUpWindowSeconds = 1.0;
+
         // Upper bound for the measured per-user command acknowledgement latency
         // used to raise the seek detection threshold.
         public const double AckLatencyMaxSeconds = 10.0;

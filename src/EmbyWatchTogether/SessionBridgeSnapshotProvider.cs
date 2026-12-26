@@ -28,21 +28,12 @@ namespace Emby.Plugins.WatchTogether
                 return Array.Empty<SessionSnapshot>();
             }
 
-            HashSet<string> wanted = null;
-            foreach (var userId in userIds)
-            {
-                if (!string.IsNullOrWhiteSpace(userId))
-                {
-                    if (wanted == null)
-                    {
-                        wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    }
-
-                    wanted.Add(userId);
-                }
-            }
-
-            if (wanted == null || wanted.Count == 0)
+            var wanted = userIds as HashSet<string>;
+            if (wanted == null || !Equals(wanted.Comparer, StringComparer.OrdinalIgnoreCase) ||
+                wanted.Any(string.IsNullOrWhiteSpace))
+                wanted = new HashSet<string>(userIds.Where(id => !string.IsNullOrWhiteSpace(id)),
+                    StringComparer.OrdinalIgnoreCase);
+            if (wanted.Count == 0)
             {
                 return Array.Empty<SessionSnapshot>();
             }

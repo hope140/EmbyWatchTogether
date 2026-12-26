@@ -6,7 +6,8 @@ const root = process.env.WT_UI_SOURCE_ROOT ? path.resolve(process.env.WT_UI_SOUR
 const htmlPath = path.join(root, 'src', 'EmbyWatchTogether', 'Web', 'Configuration', 'watchtogether.html');
 const jsPath = path.join(root, 'src', 'EmbyWatchTogether', 'Web', 'Configuration', 'watchtogether.js');
 const html = fs.readFileSync(htmlPath, 'utf8');
-const javascript = fs.readFileSync(jsPath, 'utf8');
+const translations = fs.readFileSync(path.join(path.dirname(jsPath), 'translations.json'), 'utf8').trim();
+const javascript = fs.readFileSync(jsPath, 'utf8').replace('/* translations.json */{}', () => translations);
 
 const users = [
   { Id: 'user-a', Name: 'hope' },

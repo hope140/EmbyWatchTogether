@@ -71,9 +71,11 @@ namespace Emby.Plugins.WatchTogether
                 return Array.Empty<SessionInfo>();
             }
 
-            var wanted = new HashSet<string>(userIds, StringComparer.OrdinalIgnoreCase);
-            return GetSessions()
-                .Where(s => s.UserId != null && wanted.Contains(s.UserId))
+            var wanted = userIds as HashSet<string>;
+            if (wanted == null || !Equals(wanted.Comparer, StringComparer.OrdinalIgnoreCase))
+                wanted = new HashSet<string>(userIds, StringComparer.OrdinalIgnoreCase);
+            return (_sessionManager.Sessions ?? Enumerable.Empty<SessionInfo>())
+                .Where(s => s?.UserId != null && wanted.Contains(s.UserId))
                 .ToList();
         }
 

@@ -37,8 +37,8 @@ namespace Emby.Plugins.WatchTogether.Tests
             Assert.Equal(expected, pages.Single(p => p.EnableInUserMenu).DisplayName);
             Assert.Equal("Watch Together", plugin.Name);
             Assert.Equal(Plugin.PluginId, plugin.Id);
-            Assert.Equal("Watch Together", pages.Single(p => p.Name == "WatchTogetherInviteV45").DisplayName);
-            Assert.Equal("Watch Together", pages.Single(p => p.Name == "WatchTogetherSettingsV45").DisplayName);
+            Assert.Equal("Watch Together", pages.Single(p => p.Name == "WatchTogetherInviteV46").DisplayName);
+            Assert.Equal("Watch Together", pages.Single(p => p.Name == "WatchTogetherSettingsV46").DisplayName);
         }
 
         [Fact]
@@ -68,9 +68,9 @@ namespace Emby.Plugins.WatchTogether.Tests
 #pragma warning disable SYSLIB0050
             var pages = ((Plugin)FormatterServices.GetUninitializedObject(typeof(Plugin))).GetPages().ToList();
 #pragma warning restore SYSLIB0050
-            Assert.Contains(pages, page => page.Name == "WatchTogetherRoomsV45");
-            Assert.Contains(pages, page => page.Name == "WatchTogetherInviteV45");
-            Assert.Contains(pages, page => page.Name == "WatchTogetherSettingsV45");
+            Assert.Contains(pages, page => page.Name == "WatchTogetherRoomsV46");
+            Assert.Contains(pages, page => page.Name == "WatchTogetherInviteV46");
+            Assert.Contains(pages, page => page.Name == "WatchTogetherSettingsV46");
             Assert.Equal(5, pages.Count);
             Assert.Single(pages, page => page.EnableInUserMenu);
             Assert.All(pages.Where(page => !page.Name.EndsWith(".js")), page =>
@@ -78,7 +78,7 @@ namespace Emby.Plugins.WatchTogether.Tests
             Assert.DoesNotContain(pages, page => page.Name == "WatchTogetherSettingsV7");
             Assert.DoesNotContain(pages, page => page.Name == "WatchTogetherSettingsV3");
             Assert.DoesNotContain(pages, page => page.Name == "WatchTogether");
-            Assert.Contains(pages, page => page.Name == "WatchTogetherNativeV45.js");
+            Assert.Contains(pages, page => page.Name == "WatchTogetherNativeV46.js");
             Assert.DoesNotContain(pages, page => page.Name == "WatchTogetherSettingsV3.js");
         }
 
@@ -105,7 +105,7 @@ namespace Emby.Plugins.WatchTogether.Tests
                 }
             }
 
-            var page = plugin.GetPages().Single(item => item.Name == "WatchTogetherRoomsV45");
+            var page = plugin.GetPages().Single(item => item.Name == "WatchTogetherRoomsV46");
             Assert.Equal("people", page.MenuIcon);
             Assert.False(page.EnableInMainMenu);
             Assert.True(page.EnableInUserMenu);
@@ -122,12 +122,15 @@ namespace Emby.Plugins.WatchTogether.Tests
             var script = ReadResource(typeof(Plugin).Assembly, "Emby.Plugins.WatchTogether.Configuration.WatchTogether.js");
             foreach (var route in new[] { "Rooms", "Invite", "Settings", "Admin", "Native" })
             {
-                var name = "WatchTogether" + route + "V45" + (route == "Native" ? ".js" : "");
+                var name = "WatchTogether" + route + "V46" + (route == "Native" ? ".js" : "");
                 Assert.Contains(name, names);
-                var previousKey = "WatchTogether" + route + "V44";
-                Assert.DoesNotContain(previousKey + (route == "Native" ? ".js" : ""), names);
-                Assert.DoesNotContain(previousKey, html);
-                Assert.DoesNotContain(previousKey, script);
+                foreach (var version in new[] { "V44", "V45" })
+                {
+                    var previousKey = "WatchTogether" + route + version;
+                    Assert.DoesNotContain(previousKey + (route == "Native" ? ".js" : ""), names);
+                    Assert.DoesNotContain(previousKey, html);
+                    Assert.DoesNotContain(previousKey, script);
+                }
                 Assert.DoesNotContain("WatchTogether" + route + "V22", html);
                 Assert.DoesNotContain("WatchTogether" + route + "V22", script);
                 Assert.Contains(name, route == "Native" ? html : script);
@@ -135,6 +138,20 @@ namespace Emby.Plugins.WatchTogether.Tests
             Assert.DoesNotContain(names, name => name.Contains("V22") || name.Contains("V23") || name.Contains("V24") || name.Contains("V25"));
             Assert.DoesNotContain("V25", html);
             Assert.DoesNotContain("V25", script);
+        }
+
+        [Fact]
+        public void EmbeddedController_ContainsTheExactLocaleTableAndControllerCode()
+        {
+            var scripts = Path.GetFullPath(Path.Combine(System.AppContext.BaseDirectory,
+                "..", "..", "..", "..", "..", "src", "EmbyWatchTogether", "Web", "Configuration"));
+            var controller = File.ReadAllText(Path.Combine(scripts, "watchtogether.js"));
+            var locales = File.ReadAllText(Path.Combine(scripts, "translations.json")).Trim();
+            const string marker = "/* translations.json */{}";
+            Assert.Contains(marker, controller);
+            var script = ReadResource(typeof(Plugin).Assembly, "Emby.Plugins.WatchTogether.Configuration.WatchTogether.js");
+            Assert.DoesNotContain(marker, script);
+            Assert.Equal(controller.Replace(marker, locales).Trim(), script.Trim());
         }
 
         private static int ReadBigEndianInt32(byte[] bytes)
@@ -151,7 +168,7 @@ namespace Emby.Plugins.WatchTogether.Tests
             var javascript = ReadResource(assembly, "Emby.Plugins.WatchTogether.Configuration.WatchTogether.js");
 
             Assert.Contains("data-bindheader=\"true\"", html);
-            Assert.Contains("data-controller=\"__plugin/WatchTogetherNativeV45.js\"", html);
+            Assert.Contains("data-controller=\"__plugin/WatchTogetherNativeV46.js\"", html);
             Assert.DoesNotContain("WatchTogetherSettingsV6", html);
             Assert.DoesNotContain("WatchTogetherSettingsV6", javascript);
             Assert.DoesNotContain("WatchTogetherSettingsV5", html);

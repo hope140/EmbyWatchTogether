@@ -16,11 +16,21 @@ namespace Emby.Plugins.WatchTogether
         internal void Supersede() => Interlocked.Exchange(ref _superseded, 1);
     }
 
+    // All samples of a PlaySessionInfo share a stop signal. The signal deliberately
+    // has no references back to the playback, snapshots or individual markers.
+    internal sealed class PlaybackLifetime
+    {
+        private int _stopped;
+        internal bool IsStopped => Volatile.Read(ref _stopped) != 0;
+        internal void Stop() => Interlocked.Exchange(ref _stopped, 1);
+    }
+
     // Values are weakly owned by the actual server SessionInfo/PlayerStateInfo.
     // A Stop is evidence about one playback, never about every item on a device.
     internal sealed class PlaybackTermination
     {
         private PlaybackActivation _activation;
+        private PlaybackLifetime _lifetime;
         private int _stopped;
         // 0: no explicit Start; negative: reused stopped ID; positive: fresh Start.
         private long _startSequence;
@@ -30,7 +40,13 @@ namespace Emby.Plugins.WatchTogether
             Interlocked.CompareExchange(ref _activation, activation, null);
         internal bool HasStarted => StartSequence != 0;
         internal void Start(long sequence) => Interlocked.CompareExchange(ref _startSequence, sequence, 0);
-        internal bool IsStopped => Volatile.Read(ref _stopped) != 0;
+        internal bool IsStopped => Volatile.Read(ref _stopped) != 0 ||
+            Volatile.Read(ref _lifetime)?.IsStopped == true;
+        internal bool TryBindLifetime(PlaybackLifetime lifetime)
+        {
+            var previous = Interlocked.CompareExchange(ref _lifetime, lifetime, null);
+            return previous == null || ReferenceEquals(previous, lifetime);
+        }
         internal void Stop() => Interlocked.Exchange(ref _stopped, 1);
     }
 
@@ -42,15 +58,10 @@ namespace Emby.Plugins.WatchTogether
         internal static long LatestStartSequence => Interlocked.Read(ref _startSequence);
         private sealed class PlaybackSamples
         {
-            internal readonly HashSet<PlaybackTermination> Markers = new HashSet<PlaybackTermination>();
+            internal readonly PlaybackLifetime Lifetime = new PlaybackLifetime();
             internal PlaybackActivation Activation = new PlaybackActivation();
-            internal bool Stopped;
+            internal bool Stopped => Lifetime.IsStopped;
             internal long StartSequence;
-            internal void Stop()
-            {
-                Stopped = true;
-                foreach (var marker in Markers) marker.Stop();
-            }
         }
 
         private sealed class SessionStops
@@ -277,7 +288,7 @@ namespace Emby.Plugins.WatchTogether
                     // the empty replacement exposed by the Stop event.
                     Observe(state, playback);
                     var samples = state.Playbacks.GetValue(playback, _ => new PlaybackSamples());
-                    samples.Stop();
+                    samples.Lifetime.Stop();
                     if (ReferenceEquals(state.ActivePlayback, samples)) state.ActivePlayback = null;
                 }
 
@@ -331,13 +342,20 @@ namespace Emby.Plugins.WatchTogether
             }
 
             var marker = state.Samples.GetValue(sample, _ => new PlaybackTermination());
-            samples.Markers.Add(marker);
+            if (!marker.TryBindLifetime(samples.Lifetime))
+            {
+                // A late event must not claim another playback's PlayerStateInfo.
+                // Only an explicit current Start can establish a new owner.
+                if (!isCurrent || samples.Stopped || samples.StartSequence == 0) return marker;
+                state.Samples.Remove(sample);
+                marker = state.Samples.GetValue(sample, _ => new PlaybackTermination());
+                marker.TryBindLifetime(samples.Lifetime);
+            }
             if (samples.StartSequence != 0)
             {
                 marker.Start(samples.StartSequence);
                 marker.BindActivation(samples.Activation);
             }
-            if (samples.Stopped) marker.Stop();
             return marker;
         }
 

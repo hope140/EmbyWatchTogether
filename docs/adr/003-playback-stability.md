@@ -4,6 +4,7 @@
 - 日期：2026-09-16
 - 决策修订：2026-10-18，保留 beta 主用户晚到换集行为，明确参与者 Recovery 的适用边界。
 - 决策补充：2026-10-31，明确晚到换集的有限远控等待与停止后大位置差的显式确认。
+- 决策补充：2026-12-26，纠偏需要两端各自更新的时间轴证据。
 - 相关组件：SyncEngine、RoomRuntime、Barrier、SyncDiagnostics、Watch Together 管理页
 
 ## 背景
@@ -16,7 +17,7 @@ SessionInfo 轮询和客户端连接都可能出现短暂缺失。长期播放�
 2. 参与者缺失恢复只接受同一 User、同一 SessionId、同一 ItemId 的在线会话，并且必须再次经过现有 `Barrier`；Recovery 期间 Primary 的缺失、停止、Session 或 Item 变化会先退出 Recovery，再复用既有停止/Handoff 路径。
 3. Recovery 只驻留内存，不写入 `rooms.json`；超时、替换参与者 SessionId、参与者 Item 变化和其他身份变化回到既有安全 `Waiting` 路径。
 4. Drift 使用 `Participant.PositionTicks - Primary.PositionTicks` 计算 signed telemetry，同时保留绝对值最大值。
-5. 只有绝对 drift 至少 3 秒并持续 5 秒，且双方 actively playing、无 Pending/Handoff/Barrier/Recovering 时，才触发一次现有 Barrier。
+5. 诊断保留原始位置差。自动纠偏只在双方正常播放且没有 Pending、Handoff、Barrier 或 Recovering 时考虑。将较早的位置按其播放速率投影到较晚的观测时刻，最多投影 5 秒。原始偏差与投影偏差必须同向、绝对值均至少 3 秒。方向改变时重新计时，至少 5 秒后还需双方都更新过位置才触发一次 Barrier。两端都沿用旧值时，保留待确认的记录，等待新的位置证据。
 6. 不实现 continuous drift chasing；自动纠偏完成或失败后使用 120 秒 time-based cooldown。
 7. explicit user action、Handoff、Recovery 和 Barrier 优先于自动纠偏；所有 hold/cooldown 都使用 UTC 时间，不依赖 poll 次数。
 8. 主用户停止观察期间，仅原参与者的 raw 远控标志暂失、原 User/Session/Item/时长连续且有效播放能力仍完整时，可保留既有晚到换集候选。期限仍从首次停止观察起算，满 10 秒即失效；身份、媒体、真实停止、权限或房间生命周期变化立即失效。等待不授权向 raw=false 目标发送命令，也不续期已开始的 Handoff。
@@ -29,9 +30,12 @@ SessionInfo 轮询和客户端连接都可能出现短暂缺失。长期播放�
 ## 验证依据
 
 - `src/EmbyWatchTogether/SyncEngine.cs`
+- `src/EmbyWatchTogether/SyncEngine.Watching.cs`
+- `src/EmbyWatchTogether/PositionObservation.cs`
 - `src/EmbyWatchTogether/RoomRuntime.cs`
 - `src/EmbyWatchTogether/SyncDiagnostics.cs`
 - `tests/EmbyWatchTogether.Tests/SyncEngineTests.cs`
+- `tests/EmbyWatchTogether.Tests/SyncEngineObservationTests.cs`
 - `tests/EmbyWatchTogether.Tests/SyncDiagnosticsTests.cs`
 - `tests/EmbyWatchTogether.Tests/StoppedPositionRecoveryTests.cs`
 - `tests/ui/specs/stop-recovery.spec.js`

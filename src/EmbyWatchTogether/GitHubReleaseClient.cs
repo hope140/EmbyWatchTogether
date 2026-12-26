@@ -336,18 +336,11 @@ namespace Emby.Plugins.WatchTogether
             }
         }
 
-        private async Task<GitHubReleaseInfo> GetLatestBetaReleaseAsync(
-            CancellationToken cancellationToken)
+        private async Task<HttpResponseInfo> RequestReleaseListAsync(string token, CancellationToken cancellationToken)
         {
-            if (_jsonSerializer == null)
+            for (int attempt = 0; ; attempt++)
             {
-                throw new ReleaseValidationException("测试版 JSON 解析器不可用。");
-            }
-
-            HttpResponseInfo response = null;
-            try
-            {
-                var token = ReadApiToken();
+                cancellationToken.ThrowIfCancellationRequested();
                 var options = new HttpRequestOptions
                 {
                     Url = ReleasesApiUrl,
@@ -363,7 +356,44 @@ namespace Emby.Plugins.WatchTogether
                     options.RequestHeaders["Authorization"] = "Bearer " + token;
                 }
 
-                response = await _httpClient.GetResponse(options).ConfigureAwait(false);
+                try
+                {
+                    return await _httpClient.GetResponse(options).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (attempt == 0 && IsInterruptedConnection(ex))
+                {
+                    // A TLS stream can close before the host obtains a response.
+                    // Retry just this idempotent GET, never validation or installation.
+                    await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+
+        private static bool IsInterruptedConnection(Exception error)
+        {
+            bool interrupted = false;
+            for (; error != null; error = error.InnerException)
+            {
+                if (error is OperationCanceledException || error is ReleaseValidationException ||
+                    error is System.Security.Authentication.AuthenticationException) return false;
+                if (error is IOException) interrupted = true;
+            }
+            return interrupted;
+        }
+
+        private async Task<GitHubReleaseInfo> GetLatestBetaReleaseAsync(
+            CancellationToken cancellationToken)
+        {
+            if (_jsonSerializer == null)
+            {
+                throw new ReleaseValidationException("测试版 JSON 解析器不可用。");
+            }
+
+            HttpResponseInfo response = null;
+            try
+            {
+                var token = ReadApiToken();
+                response = await RequestReleaseListAsync(token, cancellationToken).ConfigureAwait(false);
 
                 if (!string.IsNullOrEmpty(token) &&
                     response != null &&

@@ -1,6 +1,6 @@
 # Watch Together 浏览器 UI 回归测试
 
-本目录使用 Playwright 在本地 `127.0.0.1:4179` 直接加载仓库中的真实 `watchtogether.html` 与 `watchtogether.js`。夹具（`fixture/server.js`）仅提供最小 AMD loader、`BaseView`、Emby custom elements、`mainTabsManager`、`confirm`/`toast` 模块、主题变量、时钟与 `ApiClient` mock，并在顶栏显示 `mock Emby host` 标记；它不连接真实 Emby Server，也不代替真实宿主或双端播放验收。
+本目录使用 Playwright 在本地 `127.0.0.1:4179` 加载仓库中的 `watchtogether.html`，并按插件构建规则将 `translations.json` 嵌入 `watchtogether.js`。夹具（`fixture/server.js`）仅提供最小 AMD loader、`BaseView`、Emby custom elements、`mainTabsManager`、`confirm`/`toast` 模块、主题变量、时钟与 `ApiClient` mock，并在顶栏显示 `mock Emby host` 标记；它不连接真实 Emby Server，也不代替真实宿主或双端播放验收。
 
 证据分层与交接要求见[验证与交接](../../docs/validation-and-handoff.md)。
 

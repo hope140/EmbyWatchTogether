@@ -111,19 +111,22 @@ namespace Emby.Plugins.WatchTogether
 
         public DateTimeOffset? PreviousAtUtc { get; set; }
 
-        /// <summary>
-        /// Earliest UTC timestamp at which each user's current <see cref="Previous"/>
-        /// playing position was observed without changing. Kept per user so a
-        /// delayed progress report from one client is not mistaken for a manual
-        /// seek after intervening polls refresh <see cref="PreviousAtUtc"/>.
-        /// </summary>
-        internal Dictionary<string, DateTimeOffset> PreviousPositionObservedAtUtc { get; } =
-            new Dictionary<string, DateTimeOffset>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, PositionObservation> _positions =
+            new Dictionary<string, PositionObservation>(StringComparer.OrdinalIgnoreCase);
+
+        internal PositionObservation PreviousPosition(string userId) =>
+            _positions.TryGetValue(userId, out var position)
+                ? position : new PositionObservation(PreviousAtUtc.GetValueOrDefault());
+
+        internal PositionObservation ObservePosition(string userId, SessionSnapshot current, DateTimeOffset now) =>
+            Previous.TryGetValue(userId, out var old) && PreviousAtUtc.HasValue
+                ? PreviousPosition(userId).Next(old, current, now)
+                : new PositionObservation(now);
 
         internal void ClearPreviousSnapshots()
         {
             Previous.Clear();
-            PreviousPositionObservedAtUtc.Clear();
+            _positions.Clear();
             PreviousAtUtc = null;
         }
 
@@ -132,72 +135,21 @@ namespace Emby.Plugins.WatchTogether
             DateTimeOffset now,
             bool preserveUnchangedPositionTimestamps = false)
         {
-            Dictionary<string, SessionSnapshot> previousSnapshots = null;
-            Dictionary<string, DateTimeOffset> previousTimestamps = null;
-            DateTimeOffset? previousPollAtUtc = PreviousAtUtc;
-            if (preserveUnchangedPositionTimestamps)
-            {
-                previousSnapshots = new Dictionary<string, SessionSnapshot>(
-                    Previous,
-                    StringComparer.OrdinalIgnoreCase);
-                previousTimestamps = new Dictionary<string, DateTimeOffset>(
-                    PreviousPositionObservedAtUtc,
-                    StringComparer.OrdinalIgnoreCase);
-            }
+            // Watching has already validated the same pair. Update each independent
+            // history in place rather than cloning two dictionaries on every poll.
+            if (!preserveUnchangedPositionTimestamps || snapshots == null || Previous.Count != snapshots.Count)
+                ClearPreviousSnapshots();
 
-            Previous.Clear();
-            PreviousPositionObservedAtUtc.Clear();
             if (snapshots != null)
             {
                 foreach (var pair in snapshots)
                 {
-                    var current = pair.Value;
-                    Previous[pair.Key] = current;
-                    if (current == null)
-                    {
-                        continue;
-                    }
-
-                    if (preserveUnchangedPositionTimestamps &&
-                        previousSnapshots.TryGetValue(pair.Key, out var old) &&
-                        ShouldPreservePositionObservedAt(old, current))
-                    {
-                        if (previousTimestamps.TryGetValue(pair.Key, out var observedAt))
-                        {
-                            PreviousPositionObservedAtUtc[pair.Key] = observedAt;
-                        }
-                        else if (previousPollAtUtc.HasValue)
-                        {
-                            PreviousPositionObservedAtUtc[pair.Key] = previousPollAtUtc.Value;
-                        }
-                        else
-                        {
-                            PreviousPositionObservedAtUtc[pair.Key] = now;
-                        }
-                    }
-                    else
-                    {
-                        PreviousPositionObservedAtUtc[pair.Key] = now;
-                    }
+                    _positions[pair.Key] = ObservePosition(pair.Key, pair.Value, now);
+                    Previous[pair.Key] = pair.Value;
                 }
             }
 
             PreviousAtUtc = now;
-        }
-
-        private static bool ShouldPreservePositionObservedAt(
-            SessionSnapshot previous,
-            SessionSnapshot current)
-        {
-            return previous != null &&
-                current != null &&
-                previous.HasPosition &&
-                current.HasPosition &&
-                !previous.IsPaused &&
-                !current.IsPaused &&
-                previous.HasSameIdentity(current.SessionId, current.ItemId) &&
-                Math.Abs(previous.PlaybackRate - current.PlaybackRate) <= SyncConstants.PlaybackRateTolerance &&
-                previous.PositionTicks == current.PositionTicks;
         }
 
         // Transient in-memory grace period for a Watching room whose raw

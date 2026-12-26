@@ -153,6 +153,80 @@ namespace Emby.Plugins.WatchTogether.Tests
             }
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task BetaCheck_InterruptedConnectionRetriesOnlyTheReleaseListOnce(bool persistent)
+        {
+            using var fixture = SignedReleaseFixture.Create();
+            fixture.EnableBetaPaths();
+            var requests = new List<HttpRequestOptions>();
+            var downloads = new List<HttpRequestOptions>();
+            var client = CreateBetaClient(fixture, new List<GitHubReleaseApiDto>
+            {
+                CreateApiRelease(fixture.CurrentTag, prerelease: true, draft: false),
+            }, out _, captureDownloadRequest: downloads.Add,
+                captureApiRequest: request =>
+                {
+                    requests.Add(request);
+                    if (persistent || requests.Count == 1)
+                        throw new InvalidOperationException("transport", new IOException("unexpected EOF"));
+                }, tokenProvider: () => "fixture-value");
+
+            if (persistent)
+            {
+                var error = await Assert.ThrowsAsync<ReleaseValidationException>(
+                    () => client.CheckForLatestAsync(CancellationToken.None));
+                Assert.DoesNotContain("unexpected EOF", error.UserMessage);
+                Assert.Empty(downloads);
+            }
+            else
+            {
+                var verified = await client.CheckForLatestAsync(CancellationToken.None);
+                Assert.Equal(fixture.CurrentTag, verified.Release.TagName);
+                Assert.Equal(3, downloads.Count);
+                Assert.All(downloads, d => Assert.False(d.RequestHeaders?.ContainsKey("Authorization") == true));
+            }
+            Assert.Equal(2, requests.Count);
+            Assert.NotSame(requests[0], requests[1]);
+            Assert.All(requests, r =>
+            {
+                Assert.Equal(GitHubReleaseClient.ReleasesApiUrl, r.Url);
+                Assert.False(r.LogRequest);
+                Assert.Equal("Bearer fixture-value", r.RequestHeaders["Authorization"]);
+            });
+            fixture.AssertReturnedFilesAreClean();
+        }
+
+        [Fact]
+        public async Task BetaCheck_AuthenticationFailureWrappedInIoErrorIsNeverRetried()
+        {
+            using var fixture = SignedReleaseFixture.Create();
+            var client = CreateBetaClient(fixture, null, out var urls,
+                captureApiRequest: _ => throw new IOException("stream failure",
+                    new System.Security.Authentication.AuthenticationException("certificate rejected")));
+            await Assert.ThrowsAsync<ReleaseValidationException>(() => client.CheckForLatestAsync(CancellationToken.None));
+            Assert.Single(urls);
+            Assert.Empty(fixture.RequestedUrls);
+        }
+
+        [Fact]
+        public async Task BetaCheck_CancellationDuringInterruptedRequestPreventsRetry()
+        {
+            using var fixture = SignedReleaseFixture.Create();
+            using var cancellation = new CancellationTokenSource();
+            var client = CreateBetaClient(fixture, null, out var urls,
+                captureApiRequest: _ =>
+                {
+                    cancellation.Cancel();
+                    throw new IOException("unexpected EOF");
+                });
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => client.CheckForLatestAsync(cancellation.Token));
+            Assert.Single(urls);
+            Assert.Empty(fixture.RequestedUrls);
+        }
+
         [Fact]
         public async Task BetaCheck_WithConfiguredToken_UsesAuthorizationOnlyForReleasesApi()
         {
@@ -282,7 +356,7 @@ namespace Emby.Plugins.WatchTogether.Tests
                 var client = CreateBetaClient(
                     fixture,
                     null,
-                    out _,
+                    out var rejectedRequests,
                     apiStatusCode: HttpStatusCode.Unauthorized,
                     captureDownloadRequest: downloadRequests.Add,
                     tokenProvider: () => "ghp_invalid_token");
@@ -292,6 +366,7 @@ namespace Emby.Plugins.WatchTogether.Tests
 
                 Assert.Contains("Token", exception.UserMessage);
                 Assert.Contains("插件管理页", exception.UserMessage);
+                Assert.Single(rejectedRequests);
                 Assert.DoesNotContain("ghp_invalid_token", exception.UserMessage);
                 Assert.Empty(downloadRequests);
                 fixture.AssertReturnedFilesAreClean();

@@ -11,7 +11,7 @@
 | 通道 | 下载 | 适合谁 |
 | --- | --- | --- |
 | 正式版 | [v1.8.1.0](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.0) · [说明](docs/releases/v1.8.1.0.md) | 首次安装、日常使用 |
-| 测试版 | [v1.8.1.10](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.10) · [说明](docs/releases/v1.8.1.10.md) | 修复进度上报短暂卡顿误判为手动 Seek，并包含 v1.8.1.9 内置 GitHub 签名更新与全部同步/诊断改进 |
+| 测试版 | [v1.8.1.11](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.11) · [说明](docs/releases/v1.8.1.11.md) | 修复同账号多设备误控和重新同步跟随旧影片的问题，减少起播及进度补报时的意外暂停。 |
 
 ## 安装
 

@@ -143,6 +143,7 @@ namespace Emby.Plugins.WatchTogether
                 }
 
                 var loaded = new Dictionary<string, Room>(StringComparer.OrdinalIgnoreCase);
+                var members = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var dto in dtos)
                 {
                     ValidateDto(dto);
@@ -153,7 +154,11 @@ namespace Emby.Plugins.WatchTogether
                         throw new RoomStoreException($"duplicate room id in store: {room.Id}");
                     }
 
-                    ValidateMemberOverlap(room, loaded.Values);
+                    foreach (var member in room.ParticipantUserIds)
+                    {
+                        if (!members.Add(member))
+                            throw new RoomStoreException($"user {member} is already a member of another room");
+                    }
                     loaded[room.Id] = room;
                 }
 
@@ -225,13 +230,12 @@ namespace Emby.Plugins.WatchTogether
             }
         }
 
-        private void ValidateMemberOverlap(Room candidate, IEnumerable<Room> existing = null)
+        private void ValidateMemberOverlap(Room candidate)
         {
-            var rooms = existing ?? _rooms.Values;
             foreach (var member in candidate.ParticipantUserIds)
             {
-                if (rooms.Any(r => !string.Equals(r.Id, candidate.Id, StringComparison.OrdinalIgnoreCase) &&
-                                   r.HasParticipant(member)))
+                if (_rooms.Values.Any(r => !string.Equals(r.Id, candidate.Id, StringComparison.OrdinalIgnoreCase) &&
+                                           r.HasParticipant(member)))
                 {
                     throw new RoomStoreException($"user {member} is already a member of another room");
                 }

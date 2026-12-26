@@ -1,6 +1,6 @@
 # Contributing translations
 
-The embedded page keeps its translations in `src/EmbyWatchTogether/Web/Configuration/watchtogether.js`. Chinese source strings are the keys. The translated dictionaries are `en`, `zh-Hant`, `ja`, `ko`, `ru`, `fr`, `de`, `es`, and `pt` (Brazilian Portuguese). Static HTML text and attributes are translated when the page is initialized; dynamic labels, messages, and dialog text use `t()` when created. User-supplied room and media names are not translation keys.
+The embedded page keeps its translations in `src/EmbyWatchTogether/Web/Configuration/translations.json`. Chinese source strings are the keys. The translated dictionaries are `en`, `zh-Hant`, `ja`, `ko`, `ru`, `fr`, `de`, `es`, and `pt` (Brazilian Portuguese). Static HTML text and attributes are translated when the page is initialized; dynamic labels, messages, and dialog text use `t()` when created. User-supplied room and media names are not translation keys.
 
 To add a language:
 
@@ -11,4 +11,4 @@ To add a language:
 
 Fixed playback notifications are translated separately in `src/EmbyWatchTogether/NotificationText.cs` for each recipient. The server uses the account language saved when the page opens, not an inferred player language; accounts with no saved preference use Chinese. Add translations there for every fixed notice, update the allowed languages in the preference store and API, update automatic room-name prefixes for the creation language, and test each recipient separately. An absent or unsupported creation-language value defaults to Simplified Chinese; invitation rooms use the accepting page’s language. Administrator-written messages are passed through unchanged.
 
-The dictionaries stay in the controller and use Chinese source text as keys. Some dynamic sentences are assembled from translated fragments; review those combinations in context when adding a language. A separate resource file, semantic message IDs, and complete parameterized messages would make larger translation sets easier to maintain, but would require a coordinated resource-loading change.
+MSBuild inserts the JSON into the controller at the `/* translations.json */{}` marker. The UI fixture uses the same replacement, and `PluginPagesTests` compares the embedded script with both sources. The host still loads a single AMD resource. Bump the page and controller cache keys when changing the dictionary.

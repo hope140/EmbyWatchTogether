@@ -4,9 +4,9 @@
     <LangVersion>latest</LangVersion>
     <RootNamespace>Emby.Plugins.WatchTogether</RootNamespace>
     <AssemblyName>Emby.Plugins.WatchTogether</AssemblyName>
-    <Version>1.8.1.10</Version>
-    <FileVersion>1.8.1.10</FileVersion>
-    <AssemblyVersion>1.8.1.10</AssemblyVersion>
+    <Version>1.8.1.11</Version>
+    <FileVersion>1.8.1.11</FileVersion>
+    <AssemblyVersion>1.8.1.11</AssemblyVersion>
     <Description>Emby server plugin for two-person synchronized watching (Watch Together).</Description>
     <Nullable>disable</Nullable>
   </PropertyGroup>
@@ -20,11 +20,24 @@
     <EmbeddedResource Include="Web\Configuration\watchtogether.html">
       <LogicalName>Emby.Plugins.WatchTogether.Configuration.watchtogether.html</LogicalName>
     </EmbeddedResource>
-    <EmbeddedResource Include="Web\Configuration\watchtogether.js">
-      <LogicalName>Emby.Plugins.WatchTogether.Configuration.WatchTogether.js</LogicalName>
-    </EmbeddedResource>
     <EmbeddedResource Include="Resources\watch-together-thumb.png">
       <LogicalName>Emby.Plugins.WatchTogether.Resources.watch-together-thumb.png</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
+
+  <!-- Keep a single AMD controller and the existing resource name on the host. -->
+  <Target Name="BundleWatchTogetherController" BeforeTargets="AssignTargetPaths">
+    <PropertyGroup>
+      <_Controller>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/Web/Configuration/watchtogether.js'))</_Controller>
+      <_Translations>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/Web/Configuration/translations.json').Trim())</_Translations>
+      <_Script>$(_Controller.Replace('/* translations.json */{}', '$(_Translations)'))</_Script>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)WatchTogether.js" Lines="$(_Script)"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" Encoding="UTF-8" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)WatchTogether.js"
+                        LogicalName="Emby.Plugins.WatchTogether.Configuration.WatchTogether.js" />
+      <FileWrites Include="$(IntermediateOutputPath)WatchTogether.js" />
+    </ItemGroup>
+  </Target>
 </Project>

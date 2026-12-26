@@ -384,7 +384,15 @@ namespace Emby.Plugins.WatchTogether
                 plugin.Issuer,
                 DateTimeOffset.UtcNow,
                 plugin.ResolveServerId,
-                (currentRoom, runtime) => actionSnapshots = BuildSnapshots(plugin, currentRoom, runtime),
+                (currentRoom, runtime) =>
+                {
+                    // Each send gets fresh eligibility, but the second send and
+                    // both notices still belong to the pair chosen for this action.
+                    var current = DeliveryTargets(plugin, currentRoom, runtime, actionSnapshots,
+                        manualControl: actionSnapshots == null);
+                    actionSnapshots ??= current;
+                    return current;
+                },
                 commandClock: () => DateTimeOffset.UtcNow);
             if ((request.Action ?? string.Empty).Equals("pause", StringComparison.OrdinalIgnoreCase) ||
                 (request.Action ?? string.Empty).Equals("resume", StringComparison.OrdinalIgnoreCase))
@@ -584,11 +592,18 @@ namespace Emby.Plugins.WatchTogether
         {
             var plugin = RequireRuntime(requireBridge: true, requireIssuer: false);
             string userId = CurrentUserId();
-            var room = plugin.Rooms.GetRoom(request.Id);
-            if (room == null || !room.HasParticipant(userId)) throw new UnauthorizedAccessException("not a room participant");
+            IReadOnlyDictionary<string, SessionSnapshot> beforeLeaveSnapshots;
+            ParticipantStateChangeResult transition;
+            using (var access = plugin.Rooms.TryEnterRoom(request.Id))
+            {
+                if (access == null || !access.Room.HasParticipant(userId))
+                    throw new UnauthorizedAccessException("not a room participant");
 
-            var beforeLeaveSnapshots = BuildSnapshots(plugin, room);
-            var transition = plugin.Rooms.LeaveParticipantResult(request.Id, userId);
+                // Leaving resets Previous. Capture the bound playback in the same
+                // room gate as the membership change, and revalidate it afterwards.
+                beforeLeaveSnapshots = DeliveryTargets(plugin, access.Room, access.Runtime);
+                transition = plugin.Rooms.LeaveParticipantResult(request.Id, userId);
+            }
             bool activeBeforeLeave = transition.PreviousState == RoomState.Barrier ||
                 transition.PreviousState == RoomState.Watching;
             bool sameServer = !string.IsNullOrWhiteSpace(transition.ServerId) &&
@@ -607,7 +622,7 @@ namespace Emby.Plugins.WatchTogether
                         IsSameServer(access.Room.ServerId, plugin.ResolveServerId()))
                     {
                         var currentRoom = access.Room;
-                        var currentSnapshots = BuildSnapshots(plugin, currentRoom);
+                        var currentSnapshots = DeliveryTargets(plugin, currentRoom, access.Runtime, beforeLeaveSnapshots);
                         if (!currentRoom.IsJoined(userId))
                         {
                             IReadOnlyList<string> targetUserIds = string.Equals(
@@ -636,13 +651,7 @@ namespace Emby.Plugins.WatchTogether
                                     break;
                                 }
 
-                                if (!beforeLeaveSnapshots.TryGetValue(targetUserId, out var beforeLeave) ||
-                                    beforeLeave == null ||
-                                    !currentSnapshots.TryGetValue(targetUserId, out var current) ||
-                                    current == null ||
-                                    !current.Online ||
-                                    !HasSameSessionIdentity(beforeLeave, current) ||
-                                    beforeLeave.IsDifferentPlayback(current))
+                                if (!currentSnapshots.TryGetValue(targetUserId, out var current))
                                 {
                                     pauseError = pauseError ?? "target_session_unavailable";
                                     continue;
@@ -692,7 +701,7 @@ namespace Emby.Plugins.WatchTogether
                 try
                 {
                     NotifyMembershipChange(plugin, request.Id, userId,
-                        "对方已退出房间，自动同步已停止", participantLeft: true);
+                        "对方已退出房间，自动同步已停止", beforeLeaveSnapshots);
                 }
                 catch
                 {
@@ -742,7 +751,7 @@ namespace Emby.Plugins.WatchTogether
                     return new { RoomId = room.Id, Sent = 0, Failed = 0, Skipped = 0 };
                 }
 
-                var snapshots = BuildSnapshots(plugin, room);
+                var snapshots = DeliveryTargets(plugin, room, access.Runtime);
                 if (!plugin.Rooms.IsCurrentRoom(room) ||
                     !IsSameServer(room.ServerId, plugin.ResolveServerId()))
                 {
@@ -885,9 +894,39 @@ namespace Emby.Plugins.WatchTogether
                     (runtime.State == RoomState.Watching || runtime.State == RoomState.Handoff)).Selected;
         }
 
-        private static void NotifyMembershipChange(
-            Plugin plugin, string roomId, string changedUserId, string text, bool participantLeft = false)
+        // Selection may legitimately choose a replacement for a future poll.
+        // A side effect of the current room operation may not follow it there.
+        private static IReadOnlyDictionary<string, SessionSnapshot> DeliveryTargets(
+            Plugin plugin, Room room, RoomRuntime runtime,
+            IReadOnlyDictionary<string, SessionSnapshot> captured = null, bool manualControl = false)
         {
+            var bound = captured ?? runtime.Previous;
+            var candidates = SampleRoomCandidates(plugin, room.JoinedParticipantUserIds);
+            var selected = SessionSelector.SelectWithPrevious(
+                candidates, room.JoinedParticipantUserIds, DateTimeOffset.UtcNow, bound);
+
+            foreach (var user in room.JoinedParticipantUserIds)
+            {
+                if (!selected.TryGetValue(user, out var current)) continue;
+                // A new explicit admin action can target a restarted playback on
+                // the same device. A delayed leave or message cannot inherit it.
+                bool hasBinding = bound.TryGetValue(user, out var original) && original != null;
+                if (current.PlaybackInvalidated || (!hasBinding && captured != null) ||
+                    (hasBinding && (!HasSameSessionIdentity(original, current) ||
+                        (original.SupportsRemoteControl && !current.SupportsRemoteControl) ||
+                        (!manualControl && original.IsDifferentPlayback(current)))))
+                {
+                    selected.Remove(user);
+                }
+            }
+            return selected;
+        }
+
+        private static void NotifyMembershipChange(
+            Plugin plugin, string roomId, string changedUserId, string text,
+            IReadOnlyDictionary<string, SessionSnapshot> beforeLeave = null)
+        {
+            bool participantLeft = beforeLeave != null;
             if (!IsSyncNotificationsEnabled(plugin) || plugin.Bridge == null)
             {
                 return;
@@ -906,7 +945,7 @@ namespace Emby.Plugins.WatchTogether
                 {
                     return;
                 }
-                var snapshots = BuildSnapshots(plugin, room);
+                var snapshots = DeliveryTargets(plugin, room, access.Runtime, beforeLeave);
                 if (!plugin.Rooms.IsCurrentRoom(room) || !IsSameServer(room.ServerId, plugin.ResolveServerId()) ||
                     (participantLeft && room.IsJoined(changedUserId)))
                 {
@@ -938,13 +977,13 @@ namespace Emby.Plugins.WatchTogether
             foreach (var message in messages)
             {
                 TrySendDisplayMessage(plugin, message, requireSyncNotifications: true,
-                    departedUserId: participantLeft ? changedUserId : null);
+                    departedUserId: participantLeft ? changedUserId : null, captured: beforeLeave);
             }
         }
 
         private static void NotifyAdminPlaybackAction(Plugin plugin, RoomActionResult result, string action, IReadOnlyDictionary<string, SessionSnapshot> actionSnapshots)
         {
-            if (!IsSyncNotificationsEnabled(plugin) || plugin.Bridge == null || result?.Users == null) return;
+            if (actionSnapshots == null || !IsSyncNotificationsEnabled(plugin) || plugin.Bridge == null || result?.Users == null) return;
             var messages = new List<DisplayMessageTarget>();
             using (var access = plugin.Rooms.TryEnterRoom(result.RoomId))
             {
@@ -953,17 +992,12 @@ namespace Emby.Plugins.WatchTogether
                 if (!plugin.Rooms.IsCurrentRoom(room) || !IsSameServer(room.ServerId, plugin.ResolveServerId())) return;
                 string text = string.Equals(action, "pause", StringComparison.OrdinalIgnoreCase)
                     ? "管理员已请求暂停播放" : "管理员已请求继续播放";
-                var snapshots = BuildSnapshots(plugin, room, access.Runtime);
+                var snapshots = DeliveryTargets(plugin, room, access.Runtime, actionSnapshots);
                 if (!plugin.Rooms.IsCurrentRoom(room) || !IsSameServer(room.ServerId, plugin.ResolveServerId())) return;
                 foreach (var userId in result.Users)
                 {
                     if (!room.IsJoined(userId)) continue;
                     if (!snapshots.TryGetValue(userId, out var snapshot) || snapshot == null || !snapshot.Online || snapshot.Capabilities?.CanDisplayMessage != true) continue;
-                    if (actionSnapshots == null || !actionSnapshots.TryGetValue(userId, out var actionSnapshot) ||
-                        !HasSameSessionIdentity(actionSnapshot, snapshot))
-                    {
-                        continue;
-                    }
                     messages.Add(new DisplayMessageTarget(
                         room,
                         room.AdminUserId,
@@ -977,12 +1011,13 @@ namespace Emby.Plugins.WatchTogether
 
             foreach (var message in messages)
             {
-                TrySendDisplayMessage(plugin, message, requireSyncNotifications: true, useBoundSessions: true);
+                TrySendDisplayMessage(plugin, message, requireSyncNotifications: true, captured: actionSnapshots);
             }
         }
 
         private static DisplayMessageResult TrySendDisplayMessage(Plugin plugin, DisplayMessageTarget message,
-            bool requireSyncNotifications = false, bool useBoundSessions = false, string departedUserId = null)
+            bool requireSyncNotifications = false, string departedUserId = null,
+            IReadOnlyDictionary<string, SessionSnapshot> captured = null)
         {
             try
             {
@@ -1000,11 +1035,12 @@ namespace Emby.Plugins.WatchTogether
                         return DisplayMessageResult.Skipped;
                     }
 
-                    var snapshots = BuildSnapshots(plugin, access.Room, useBoundSessions ? access.Runtime : null);
+                    var snapshots = DeliveryTargets(plugin, access.Room, access.Runtime, captured);
                     if (!snapshots.TryGetValue(message.UserId, out snapshot) ||
                         snapshot == null || !snapshot.Online ||
                         snapshot.Capabilities?.CanDisplayMessage != true ||
                         !HasSameSessionIdentity(message.Snapshot, snapshot) ||
+                        message.Snapshot.IsDifferentPlayback(snapshot) ||
                         !ReferenceEquals(plugin.Rooms, rooms) || !rooms.IsCurrentRoom(message.Room) ||
                         !access.Room.IsJoined(message.UserId) ||
                         (departedUserId != null && access.Room.IsJoined(departedUserId)) ||

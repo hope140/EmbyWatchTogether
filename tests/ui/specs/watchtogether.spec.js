@@ -18,7 +18,7 @@ async function open(page, scenario = 'active', theme = 'light', width = 1100, he
 
 async function selectView(page, view) {
   const name = { rooms: 'Rooms', invite: 'Invite', settings: 'Settings', admin: 'Admin' }[view];
-  await page.locator('.tabs-viewmenubar a[href*="WatchTogether' + name + 'V45"]').click();
+  await page.locator('.tabs-viewmenubar a[href*="WatchTogether' + name + 'V46"]').click();
   const panel = { rooms: '#wtRoomsSection', invite: '#wtInvitationSection', settings: '#wtSettingsSection', admin: '#wtRoomsSection' }[view];
   await expect(page.locator(panel)).toBeVisible();
   await expect(page.locator('#wtRooms')).toHaveAttribute('aria-busy', 'false');
@@ -848,10 +848,8 @@ test('Russian resume label fits its button at 320px', async ({ page }) => {
 });
 
 test('All locale dictionaries cover every source key and preserve placeholders', () => {
-  const source = fs.readFileSync(path.join(__dirname, '../../../src/EmbyWatchTogether/Web/Configuration/watchtogether.js'), 'utf8');
-  const start = source.indexOf('var translations = { en: {');
-  const end = source.indexOf('} };', start);
-  const dictionaries = JSON.parse('{"en":' + source.slice(start + 'var translations = { en:'.length, end + 3));
+  const source = fs.readFileSync(path.join(__dirname, '../../../src/EmbyWatchTogether/Web/Configuration/translations.json'), 'utf8');
+  const dictionaries = JSON.parse(source);
   expect(Object.keys(dictionaries).sort()).toEqual(['de', 'en', 'es', 'fr', 'ja', 'ko', 'pt', 'ru', 'zh-Hant']);
   const keys = Object.keys(dictionaries.en).sort();
   for (const [language, entries] of Object.entries(dictionaries)) {

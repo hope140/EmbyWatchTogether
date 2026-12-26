@@ -11,7 +11,7 @@ Watch together with another person on the same Emby Server using separate accoun
 | Channel | Download | For whom |
 | --- | --- | --- |
 | Stable | [v1.8.1.0](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.0) · [notes](docs/releases/v1.8.1.0.md) | First installs and everyday use |
-| Beta | [v1.8.1.10](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.10) · [notes](docs/releases/v1.8.1.10.md) | Prevents brief progress-reporting stalls from triggering false manual seeks, on top of v1.8.1.9 signed GitHub updates and sync/diagnostic improvements. |
+| Beta | [v1.8.1.11](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.11) · [notes](docs/releases/v1.8.1.11.md) | Keeps controls on the selected device, follows the current video on resync, and reduces unexpected pauses during startup and delayed progress updates. |
 
 ## Install
 

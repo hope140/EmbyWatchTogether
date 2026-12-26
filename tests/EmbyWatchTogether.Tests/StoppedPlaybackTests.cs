@@ -1140,6 +1140,47 @@ namespace Emby.Plugins.WatchTogether.Tests
         }
 
         [Fact]
+        public void LongPlayback_ReleasesUnusedMarkersButStopStillRevokesRetainedSnapshots()
+        {
+            using var f = new Fixture();
+            var playback = f.A.GetPlaySessionInfo("p1");
+            f.Start(f.A, playback);
+            var first = f.Provider.GetSessionSnapshots().Single(s => s.UserId == "u1");
+            var markers = ReplacePlaybackStates(f, playback);
+            var last = f.Provider.GetSessionSnapshots().Single(s => s.UserId == "u1");
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+
+            // Keep the first and last snapshot alive, but not every intermediate
+            // PlayerStateInfo or token for the lifetime of a film.
+            Assert.True(markers.Count(m => m.IsAlive) < 10);
+            Assert.False(first.Stopped);
+            Assert.False(last.Stopped);
+            f.ServerStop(f.A, playback);
+            Assert.True(first.Stopped);
+            Assert.True(last.Stopped);
+            f.Start(f.A, playback);
+            Assert.True(first.Stopped);
+            Assert.True(last.Stopped);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static List<WeakReference> ReplacePlaybackStates(Fixture f, PlaySessionInfo playback)
+        {
+            var marker = typeof(SessionSnapshot).GetProperty("Termination", BindingFlags.Instance | BindingFlags.NonPublic);
+            var tokens = new List<WeakReference>();
+            for (int i = 0; i < 2000; i++)
+            {
+                playback.PlayState = new PlayerStateInfo { PositionTicks = i * 10000L, PlaybackRate = 1 };
+                f.Progress(f.A, playback);
+                var snapshot = f.Provider.GetSessionSnapshots().Single(s => s.UserId == "u1");
+                tokens.Add(new WeakReference(marker.GetValue(snapshot)));
+            }
+            return tokens;
+        }
+
+        [Fact]
         public void ServerStateReplacement_StopBetweenRestoreCommandsCancelsSecondUnpause()
         {
             using var f=new Fixture();f.Start(f.A,f.A.GetPlaySessionInfo("p1"));

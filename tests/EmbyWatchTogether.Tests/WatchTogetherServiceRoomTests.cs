@@ -951,6 +951,41 @@ namespace Emby.Plugins.WatchTogether.Tests
             sm.Verify(s => s.SendMessageCommand(It.IsAny<string>(), "s2", It.IsAny<MessageCommand>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Control_DoesNotTransferTheSecondCommandOrTheFirstNoticeToAReplacement(bool replaceFirst)
+        {
+            var first = Guid.NewGuid().ToString("N");
+            var second = Guid.NewGuid().ToString("N");
+            var rooms = new RoomManager();
+            var room = rooms.CreateRoom("server-1", "", "room", first, new[] { first, second }, first);
+            var sm = new Mock<ISessionManager>();
+            var a = NewSession(sm, "first", first);
+            var b = NewSession(sm, "second", second);
+            var replacement = NewSession(sm, "replacement", replaceFirst ? first : second);
+            var reads = 0;
+            sm.Setup(s => s.Sessions).Returns(() => ++reads == 1
+                ? new[] { a, b } : replaceFirst ? new[] { replacement, b } : new[] { a, replacement });
+            sm.Setup(s => s.SendPlaystateCommand(It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<PlaystateRequest>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+            sm.Setup(s => s.SendMessageCommand(It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<MessageCommand>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+            using var bridge = new SessionBridge(sm.Object);
+            var plugin = NewPlugin(rooms, bridge, new SessionBridgeCommandIssuer(bridge), "server-1");
+            SetPluginConfiguration(plugin, new PluginConfiguration { NotifyOnSyncActions = true });
+            var service = NewService(first, administrator: true);
+            SetRuntimePlugin(service, plugin);
+
+            service.Post(new ControlRoomRequest { Id = room.Id, Action = "pause" });
+
+            var commands = sm.Invocations.Where(i => i.Method.Name == nameof(ISessionManager.SendPlaystateCommand))
+                .Select(i => (string)i.Arguments[1]).ToArray();
+            Assert.Equal(replaceFirst ? new[] { "first", "second" } : new[] { "first" }, commands);
+            var notification = Assert.Single(sm.Invocations, i => i.Method.Name == nameof(ISessionManager.SendMessageCommand));
+            Assert.Equal(replaceFirst ? "second" : "first", notification.Arguments[1]);
+        }
+
         [Fact]
         public void Control_SessionIdentityChangesAfterAction_DoesNotNotifyNewSession()
         {
@@ -2175,6 +2210,75 @@ namespace Emby.Plugins.WatchTogether.Tests
             var retry = service.Post(new LeaveRoomRequest { Id = room.Id });
             Assert.False(GetBoolean(retry, "Changed"));
             Assert.Single(issuer.Issued);
+        }
+
+        [Theory]
+        [InlineData("leave", 1, false, true)]
+        [InlineData("leave", 0, false, true)]
+        [InlineData("leave", -1, false, true)]
+        [InlineData("leave", 1, true, true)]
+        [InlineData("leave", 1, false, false)]
+        [InlineData("message", 1, false, true)]
+        [InlineData("message", 0, false, true)]
+        [InlineData("message", 1, false, false)]
+        [InlineData("pause", 1, false, true)]
+        [InlineData("pause", 1, false, false)]
+        public void RoomDelivery_UsesOnlyTheBoundDevice(
+            string action, int otherActivityOffset, bool primaryLeaves, bool originalPresent)
+        {
+            var target = Guid.NewGuid().ToString("N");
+            var peer = Guid.NewGuid().ToString("N");
+            var manager = new RoomManager();
+            var room = manager.CreateRoom("server-1", "", "room", peer,
+                new[] { target, peer }, primaryLeaves ? peer : target);
+            var sm = new Mock<ISessionManager>();
+            var bound = NewSession(sm, "bound", target);
+            var other = NewSession(sm, "other", target);
+            var partner = NewSession(sm, "peer", peer);
+            var controller = new Mock<ISessionController>();
+            controller.SetupGet(c => c.SupportsMediaControl).Returns(true);
+            bound.SessionControllers = other.SessionControllers = partner.SessionControllers = new[] { controller.Object };
+            bound.LastActivityDate = partner.LastActivityDate = DateTime.UtcNow.AddSeconds(-2);
+            other.LastActivityDate = bound.LastActivityDate.AddSeconds(otherActivityOffset);
+            sm.Setup(s => s.Sessions).Returns(originalPresent ? new[] { other, partner, bound } : new[] { other, partner });
+            sm.Setup(s => s.SendPlaystateCommand(It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<PlaystateRequest>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+            sm.Setup(s => s.SendMessageCommand(It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<MessageCommand>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+            using var bridge = new SessionBridge(sm.Object);
+            var runtime = manager.GetRuntime(room.Id);
+            runtime.State = RoomState.Watching;
+            runtime.Previous[target] = SessionSnapshot.FromSessionInfo(bound);
+            runtime.Previous[peer] = SessionSnapshot.FromSessionInfo(partner);
+            var plugin = NewPlugin(manager, bridge, new SessionBridgeCommandIssuer(bridge), "server-1");
+            SetPluginConfiguration(plugin, new PluginConfiguration { NotifyOnSyncActions = true });
+            var service = NewService(peer, administrator: action != "leave");
+            SetRuntimePlugin(service, plugin);
+
+            if (action == "leave")
+            {
+                var result = service.Post(new LeaveRoomRequest { Id = room.Id });
+                Assert.True(GetBoolean(result, "Changed"));
+                Assert.Equal(originalPresent ? 1 : 0, GetInt(result, "PauseSucceeded"));
+            }
+            else if (action == "message")
+            {
+                var result = service.Post(new SendRoomMessageRequest { Id = room.Id, Text = "Test" });
+                Assert.Equal(originalPresent ? 2 : 1, GetInt(result, "Sent"));
+            }
+            else
+            {
+                service.Post(new ControlRoomRequest { Id = room.Id, Action = action });
+            }
+
+            var controls = sm.Invocations.Where(i => i.Method.Name == nameof(ISessionManager.SendPlaystateCommand))
+                .Select(i => (string)i.Arguments[1]).ToArray();
+            var messages = sm.Invocations.Where(i => i.Method.Name == nameof(ISessionManager.SendMessageCommand))
+                .Select(i => (string)i.Arguments[1]).ToArray();
+            Assert.DoesNotContain("other", controls);
+            Assert.DoesNotContain("other", messages);
+            Assert.Equal(originalPresent && action != "message" ? 1 : 0, controls.Count(id => id == "bound"));
+            Assert.Equal(originalPresent ? 1 : 0, messages.Count(id => id == "bound"));
         }
 
         [Theory]

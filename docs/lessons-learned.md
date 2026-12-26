@@ -5,15 +5,15 @@
 ## 一、同步状态机、身份与停止代次
 
 ### 1. 不要把自然播放位移、断报补报或缓冲恢复当成手动 Seek
-- **结论**：`SyncEngine` 同时维护全房间上次轮询时间 `PreviousAtUtc` 与按用户拆分的当前播放位置首次观测时间 `PreviousPositionObservedAtUtc`（仅在持续播放、同会话/同媒体/同倍速且 `PositionTicks` 未变化时保留，暂停态不保留），以 `[pollElapsed, observedElapsed]` 自然推进区间与阈值（默认 4 秒起，随观测的命令确认延迟上调）判断明显跳变，既避免网络短暂断报后补报自然进度或低频心跳被误判为手动 Seek，也不把缓冲停滞后的恢复误判为回拖，且不以周期性 Seek 消除小幅速度差。
-- **验证**：`SyncEngineTests`（自然速率差、手动前进/后退、远程 Seek 去重、断报补报、缓冲恢复、断报后暂停与长暂停后恢复 Seek）。
+- `PositionObservation` 按用户保存本次播放位置首次出现的时刻。只有真实的反向位移才可能是回拖。停报后若先补报了少量进度，剩余自然位移最多保留 1 秒，后续报告还需与对端同播放状态且在 2 秒容差内才能免去额外对齐。
+- 判断漂移时要对齐采样时刻。同速的两端每 10 秒上报、错开 5 秒，原始偏差能从 −5 秒直接变成 +5 秒。重复读到的旧位置不能证明持续偏差，也不能清除等待下一批有效样本的记录。回归见 `SyncEngineObservationTests.cs` 和 `SyncEngineTests.cs`。
 
 ### 2. 命令确认与重试必须绑定会话身份
 - **结论**：Pending、Suppressed、Barrier 与 Handoff 均绑定 `SessionId + ItemId`，设备重连或身份变化时立即丢弃旧命令，不得跨会话身份确认或重试。
 - **验证**：`SessionSelectorTests`、`SyncEngineTests`。
 
 ### 3. 播放停止必须由持续快照与播放代次过滤确认
-- **结论**：`PlaybackStopped` 仅唤醒轮询，并在 `StoppedPlaybackFilter` 中按实际 `SessionInfo` 与 `PlaySessionId` 撤销该播放对象生命周期内的所有历史快照标记（兼容 Emby 4.10 Stop 前先清媒体并替换 `PlayState` 的行为）。内置命令发送器在调用 Emby 前复核目标快照以及房间 gate 内捕获的来源快照停止标记（`Pause` 仅检查目标），不能改为发送时按 `SessionId` 重新查找。
+- **结论**：`PlaybackStopped` 仅唤醒轮询，并在 `StoppedPlaybackFilter` 中按实际 `SessionInfo` 与 `PlaySessionId` 撤销该播放对象生命周期内的所有历史快照标记（兼容 Emby 4.10 Stop 前先清媒体并替换 `PlayState` 的行为）。内置命令发送器在调用 Emby 前复核目标快照以及房间 gate 内捕获的来源快照停止标记（`Pause` 仅检查目标），不能改为发送时按 `SessionId` 重新查找。 `PlaybackLifetime` 让历史快照共享本次停止信号，同时单独保留播放激活标记，防止同 ID 重开使旧命令恢复有效。
 - **边界**：换片识别使用采样时冻结的在线事实（`WasOnlineWhenObserved`），不与可撤销的命令资格混用；确认停止（持续 2 秒）时先显式清除旧 Pending 再执行一次停止副作用；桥接路径停止后的新播放须有明确 Start 证据，单条 Progress 不构成重开证据。
 - **验证**：`SyncEngineTests`、`StoppedPlaybackTests`。
 
@@ -36,13 +36,13 @@
 
 ### 8. 提前暂停与主控暂停入房须绑定加载观察与恢复意图
 - **结论**：Item 出现或固定正位置不代表首帧就绪。自动 Handoff 需主控与被控各自在同一目标/会话/媒体下观察 ≥1 秒且位置推进后再暂停，Pause 须等后续快照 ACK 且保留原暂停/播放意图；主控提前恢复播放则退休旧意图，转为原 10 秒期限内无控制自然对齐观察（稳定窗口起点与相邻样本连续性分开判定）。身份失效检查必须先于目标替换与 rebind，须覆盖 Session 与 Item 同时变化。
-- **主控暂停入房**：普通从 `Waiting` 首次自动进 `Barrier` 时，若主控已暂停而被控处于播放态，同位置先观察被控进度推进（≥100ms 且满 1 秒或接近 2 秒容差，最长 5 秒兜底）再发 `Pause`；跨位置先趁播放态 `Seek` 落地并观察推进后再 `Pause`，全程不发 `Unpause`。
+- **主控暂停入房**：普通从 `Waiting` 首次自动进 `Barrier` 时，若主控已暂停而被控处于播放态，同位置先观察被控进度推进（≥100ms 且满 1 秒或接近 2 秒容差，最长 5 秒兜底）再发 `Pause`；跨位置先趁播放态 `Seek` 落地并观察推进后再 `Pause`，主控保持暂停时不发 `Unpause`。主控在起播跳转确认前恢复时，先等当前跳转结束，再按最新意图推进。
 - **验证**：`HandoffPrimaryHoldTests`、`HandoffNotificationTests`、`SyncEngineTests.PausedHostStartup_*`、`StoppedPlaybackTests`。
 
 ## 二、房间并发、异步通道与反馈
 
 ### 9. 房间副作用必须在 gate 内重新授权，展示读避免重复解引用
-- **结论**：控制、消息和暂离后的暂停必须在每房间 gate 内重新校验当前房间引用、joined 成员、`ServerId` 和目标 Session/Item，锁外快照不能授权外部发送。手动 `pause`/`resume` 冲突检查须同时覆盖 Handoff。非原子展示读取应先捕获局部 `Error` 引用再判空分类，避免并发清空引发空引用。
+- **结论**：控制、消息和暂离后的暂停必须在每房间 gate 内重新校验当前房间引用、joined 成员、`ServerId` 和目标 Session/Item，锁外快照不能授权外部发送。手动 `pause`/`resume` 冲突检查须同时覆盖 Handoff。非原子展示读取应先捕获局部 `Error` 引用再判空分类，避免并发清空引发空引用。 暂离会重置绑定，必须在变更前捕获原设备和播放标记。管理员批量操作的后续目标只可复核，不能换设备。显式重新同步则应弃用请求受理前开始的快照批次。
 - **验证**：`RoomManagerTests`、`WatchTogetherServiceRoomTests`。
 
 ### 10. 取消令牌与有界等待是两个独立约束
@@ -74,7 +74,7 @@
 
 ### 16. 原生主题、控件与反馈分层约束
 - **结论**：主题变量优先完整色并兼容 HSL 分量，禁止用 `prefers-color-scheme` 推断宿主主题或硬编码按钮/卡片底色；动态原生控件用 `classList.add` 保留构造器类；`emby-button` 显式 flex 居中并用 `raised raised-outline` 区分普通按钮；`emby-select` 沿用默认单选模式并兼容旧/新宿主箭头结构，`fillSelect` 仅在选项变化时重建；媒体容器使用可收缩宽度避免窄屏溢出。
-- **反馈分层**：列表刷新错误、房间操作结果、宿主 toast（仅传固定可信文案，失败不重发业务请求）与配置保存三阶段（读取/提交/回读）各自独立，自动刷新不得覆盖创建成功或操作失败提示。
+- **反馈分层**：列表刷新错误、房间操作结果、宿主 toast（仅传固定可信文案，失败不重发业务请求）与配置保存三阶段（读取/提交/回读）各自独立，自动刷新不得覆盖创建成功或操作失败提示。 保存前读取无效时停止提交。保存后回读不完整时保留表单，回读完整但不一致时展示服务端实际值，两种情况都不提示保存成功。
 - **验证**：`tests/ui/specs/select-controls.spec.js`、`create-feedback.spec.js`、`rooms-feedback.spec.js`、`toast-form.spec.js`、`config-save-stages.spec.js`。
 
 ## 四、构建、签名与协作门禁
@@ -89,3 +89,7 @@
 
 ### 19. 子代理执行状态须以真实 worktree 证据核验
 - **结论**：判断子代理是否产生写入或完成任务，必须核对代理终态以及目标 worktree 的 `HEAD`、工作区状态、未跟踪文件与完整 diff，不以暂时无输出或文字报告作为验收依据。
+
+### 20. 隔离主动阻塞线程的计时测试
+- `SyncEnginePerformanceTests` 和 `SyncNotificationDispatcherTests` 通过 `TransportTimingCollection` 与其他集合串行，保留原有的 5 秒等待断言。排查超时要分别核对发送器开始、取消回调和实际业务断言，不能把等待发送器启动超时归为后续能力判断失败。
+- `RoomStore.Reload` 加载时一次检查成员占用，避免万房间用例在构造数据时重复扫描。重复 ID 和跨房重复成员仍应拒绝，见 `RoomStoreTests` 与 `RoomNamingTests`。

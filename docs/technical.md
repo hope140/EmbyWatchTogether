@@ -81,6 +81,7 @@ dist/EmbyWatchTogether.zip
 版本号格式、通道规则与发版检查见[版本号规则](versioning.md)，审核式云端发布流程见[发布请求](release-requests.md)。插件内置 Emby 计划任务 **Watch Together → Update Plugin** 执行签名更新：
 
 - `stable` 通道直接访问 `releases/latest/download/<asset>` 固定资产，不调用 GitHub REST API；`beta` 通道通过 GitHub Releases API（20 秒超时，可选携带管理员配置的只读 fine-grained token）在非 draft stable 与 prerelease 中选择最高规范版本，再按精确 tag 下载固定资产（60 秒超时，固定资产下载不携带 Token）。
+- 测试版查询在取得响应之前遇到连接 I/O 中断时，等待 5 秒后最多重试一次原查询。取消、认证错误、无效响应和签名校验失败不触发此重试。下载及安装不随查询重复执行。
 - 两种通道均通过 `ReleaseSignatureVerifier` 与 `ReleaseTrustStore`（内置生产公钥 `prod-2026-08`）严格校验 canonical manifest（UTF-8/LF）、RSA PKCS#1 v1.5 + SHA-256 签名、流式 SHA-256、文件大小与程序集身份，任一失败均 fail closed。
 - 验证通过后交由 Emby 插件安装器排队安装并在下次重启生效，插件不自行覆写 DLL 或重启服务器；已安装版本写入 `PendingUpdateVersion`，重启前不重复安装。
 - `scripts/release/New-ReleaseSigningKey.ps1`：在仓库外生成 RSA PKCS#8 私钥与 `RSAKeyValue` 公钥。
@@ -92,6 +93,7 @@ dist/EmbyWatchTogether.zip
 
 ```text
 src/EmbyWatchTogether/        插件入口、房间与邀请、会话桥接、同步引擎、REST API 和嵌入式页面
+src/EmbyWatchTogether/Web/Configuration/  页面、AMD 控制器和构建时内嵌的翻译词典
 tests/EmbyWatchTogether.Tests/ .NET 单元测试与同步边界回归测试
 tests/ui/                     Playwright mock 宿主浏览器回归测试
 scripts/build.ps1             构建、测试、发布 DLL 并生成 ZIP

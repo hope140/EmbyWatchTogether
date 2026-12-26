@@ -134,6 +134,19 @@ namespace Emby.Plugins.WatchTogether.Tests
             Assert.Throws<RoomStoreException>(() => store.Create(NewRoom("r2", new[] { "u2", "u3" }, "u2")));
         }
 
+        [Theory]
+        [InlineData("r2", "U1")]
+        [InlineData("R1", "u3")]
+        public void Reload_RejectsDuplicateMembersOrRoomsCaseInsensitively(string secondRoom, string member)
+        {
+            var first = NewRoom("r1", new[] { "u1", "u2" }, "u1");
+            var second = NewRoom(secondRoom, new[] { member, "u4" }, member);
+            var payload = JsonSerializer.Serialize(new[] { RoomDto.From(first), RoomDto.From(second) });
+            File.WriteAllText(_filePath, payload);
+            Assert.Throws<RoomStoreException>(() => new RoomStore(_filePath, NewSerializer()));
+            Assert.Equal(payload, File.ReadAllText(_filePath));
+        }
+
         [Fact]
         public void CorruptFile_ThrowsWithoutOverwriting()
         {

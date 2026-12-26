@@ -513,8 +513,7 @@ namespace Emby.Plugins.WatchTogether
                 }
 
                 runtime.ParticipantResyncRequestedAtUtc = now;
-                runtime.HandoffRequiresResync = false;
-                runtime.ResetToWaiting();
+                ResetForResync(runtime);
                 runtime.ParticipantResyncRequestedUserId = userId;
                 runtime.RecordDiagnosticEvent(
                     "resync", userId, null, "accepted", null, null, now);
@@ -528,6 +527,16 @@ namespace Emby.Plugins.WatchTogether
             }
 
             return result;
+        }
+
+        private void ResetForResync(RoomRuntime runtime)
+        {
+            // Accept only a batch whose sampling starts after this request. A worker
+            // can already have the old device/item pair while waiting for this gate.
+            runtime.HandoffRequiresResync = false;
+            runtime.MissingSessionSinceUtc = null;
+            runtime.ResetToWaiting();
+            runtime.ManualCommandObservationFloor = Interlocked.Read(ref _observationSequence);
         }
 
         public ParticipantStateChangeResult LeaveParticipantResult(string roomId, string userId)
@@ -698,8 +707,7 @@ namespace Emby.Plugins.WatchTogether
                             };
                         }
 
-                        runtime.HandoffRequiresResync = false;
-                        runtime.ResetToWaiting();
+                        ResetForResync(runtime);
                         runtime.RecordDiagnosticEvent(
                             "resync", null, null, "success", null, null, now);
                         result = new RoomActionResult { RoomId = roomId, State = runtime.State };
