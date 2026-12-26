@@ -128,6 +128,18 @@ namespace Emby.Plugins.WatchTogether
             Previous.Clear();
             _positions.Clear();
             PreviousAtUtc = null;
+            ClearDriftHold();
+        }
+
+        private bool HasSameSnapshotUsers(IReadOnlyDictionary<string, SessionSnapshot> snapshots)
+        {
+            if (snapshots == null || Previous.Count != snapshots.Count) return false;
+            foreach (var userId in Previous.Keys)
+            {
+                if (!snapshots.ContainsKey(userId) &&
+                    !snapshots.Keys.Contains(userId, StringComparer.OrdinalIgnoreCase)) return false;
+            }
+            return true;
         }
 
         internal void RecordPreviousSnapshots(
@@ -135,9 +147,9 @@ namespace Emby.Plugins.WatchTogether
             DateTimeOffset now,
             bool preserveUnchangedPositionTimestamps = false)
         {
-            // Watching has already validated the same pair. Update each independent
-            // history in place rather than cloning two dictionaries on every poll.
-            if (!preserveUnchangedPositionTimestamps || snapshots == null || Previous.Count != snapshots.Count)
+            // A member can be replaced without changing the size of the room.
+            // Reuse position history only while the same users are paired.
+            if (!preserveUnchangedPositionTimestamps || !HasSameSnapshotUsers(snapshots))
                 ClearPreviousSnapshots();
 
             if (snapshots != null)
@@ -184,6 +196,10 @@ namespace Emby.Plugins.WatchTogether
         public double MaxObservedAbsoluteDriftSeconds { get; internal set; }
 
         public DateTimeOffset? DriftAboveRepairThresholdSinceUtc { get; internal set; }
+
+        // Raw telemetry can change sign between reports from the slower player.
+        // Only a new pair can renew the hold or authorize a repair.
+        internal (DateTimeOffset AtUtc, int Direction) LastDriftPair { get; set; }
 
         public DateTimeOffset? LastAutoRepairAtUtc { get; internal set; }
 
@@ -555,11 +571,17 @@ namespace Emby.Plugins.WatchTogether
             PrimaryItemTransitionCandidate = null;
         }
 
+        internal void ClearDriftHold()
+        {
+            DriftAboveRepairThresholdSinceUtc = null;
+            LastDriftPair = default;
+        }
+
         internal void ClearDriftTelemetry(bool clearAutoRepairHistory)
         {
             CurrentDriftSeconds = null;
             MaxObservedAbsoluteDriftSeconds = 0;
-            DriftAboveRepairThresholdSinceUtc = null;
+            ClearDriftHold();
             if (clearAutoRepairHistory)
             {
                 LastAutoRepairAtUtc = null;
@@ -580,6 +602,7 @@ namespace Emby.Plugins.WatchTogether
             IEnumerable<string> missingUserIds,
             IReadOnlyDictionary<string, SessionSnapshot> previous)
         {
+            ClearDriftHold();
             var state = new TransientSessionRecoveryState
             {
                 StartedAtUtc = startedAtUtc,
@@ -645,6 +668,7 @@ namespace Emby.Plugins.WatchTogether
             string signature,
             IEnumerable<string> affectedUserIds)
         {
+            ClearDriftHold();
             RemoteControlRecoveryStartedAtUtc = startedAtUtc;
             RemoteControlRecoverySignature = signature;
             _remoteControlRecoveryAffectedUserIds.Clear();

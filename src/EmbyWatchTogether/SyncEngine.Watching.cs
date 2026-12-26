@@ -436,7 +436,7 @@ namespace Emby.Plugins.WatchTogether
             if (seekChanges.Count > 0 || pauseChanges.Count > 0)
             {
                 runtime.CurrentDriftSeconds = null;
-                runtime.DriftAboveRepairThresholdSinceUtc = null;
+                runtime.ClearDriftHold();
             }
             else if (TryObserveDriftAndMaybeRepair(runtime, room, snapshots, now))
             {
@@ -469,7 +469,7 @@ namespace Emby.Plugins.WatchTogether
             {
                 if (runtime != null)
                 {
-                    runtime.DriftAboveRepairThresholdSinceUtc = null;
+                    runtime.ClearDriftHold();
                     runtime.CurrentDriftSeconds = null;
                 }
                 return false;
@@ -496,16 +496,14 @@ namespace Emby.Plugins.WatchTogether
                 primary.RunTimeTicks <= 0 ||
                 participant.RunTimeTicks <= 0)
             {
-                runtime.DriftAboveRepairThresholdSinceUtc = null;
+                runtime.ClearDriftHold();
                 runtime.CurrentDriftSeconds = null;
                 return false;
             }
 
-            double previousDrift = runtime.CurrentDriftSeconds.GetValueOrDefault();
-            double previousAbsoluteDrift = Math.Abs(previousDrift);
-            double driftSeconds =
-                (participant.PositionTicks - primary.PositionTicks) /
-                (double)SessionSnapshot.TicksPerSecond;
+            double previousAbsoluteDrift = Math.Abs(runtime.CurrentDriftSeconds.GetValueOrDefault());
+            long driftTicks = participant.PositionTicks - primary.PositionTicks;
+            double driftSeconds = driftTicks / (double)SessionSnapshot.TicksPerSecond;
             double absoluteDriftSeconds = Math.Abs(driftSeconds);
             runtime.CurrentDriftSeconds = driftSeconds;
             runtime.MaxObservedAbsoluteDriftSeconds = Math.Max(
@@ -525,47 +523,79 @@ namespace Emby.Plugins.WatchTogether
                     "drift_threshold_cleared", "cleared", driftSeconds, now);
             }
 
+            if (runtime.LastAutoRepairAtUtc.HasValue &&
+                (now - runtime.LastAutoRepairAtUtc.Value).TotalSeconds < SyncConstants.DriftRepairCooldownSeconds)
+            {
+                runtime.ClearDriftHold();
+                return false;
+            }
+
+            // Expire before evaluating this poll, even if both positions are
+            // cached. A deliberately long polling interval still needs two polls.
+            if (runtime.DriftAboveRepairThresholdSinceUtc.HasValue)
+            {
+                var age = now - runtime.LastDriftPair.AtUtc;
+                if (age < TimeSpan.Zero || (age.TotalSeconds >= SyncConstants.DriftEvidenceTimeoutSeconds &&
+                    age.TotalMilliseconds >= 2.0 * GetPollTimeoutMilliseconds()))
+                    runtime.ClearDriftHold();
+            }
+
+            if (!runtime.DriftAboveRepairThresholdSinceUtc.HasValue &&
+                absoluteDriftSeconds < SyncConstants.DriftRepairThresholdSeconds) return false;
+
+            var primaryProgress = runtime.ObservePosition(primaryUserId, primary, now);
+            var participantProgress = runtime.ObservePosition(participantUserId, participant, now);
+            bool primaryNewer = primaryProgress.ObservedAtUtc > participantProgress.ObservedAtUtc;
+            var newer = primaryNewer ? primaryProgress : participantProgress;
+            var older = primaryNewer ? participantProgress : primaryProgress;
+            if (newer.ObservedAtUtc != now) return false;
+
+            // Keep the correction in media ticks so a fractional report skew
+            // cannot move an exact three-second gap below the threshold.
+            var skew = now - older.ObservedAtUtc;
+            double advanceTicks;
+            if (skew.TotalSeconds <= SyncConstants.DriftRepairHoldSeconds)
+                advanceTicks = skew.Ticks * (primaryNewer ? participant.PlaybackRate : primary.PlaybackRate);
+            else if (!newer.TryInterpolateSince(older, out advanceTicks))
+                return false;
+
+            double alignedTicks = driftTicks + (primaryNewer ? advanceTicks : -advanceTicks);
+            if (older.ObservedAtUtc <= runtime.LastDriftPair.AtUtc)
+            {
+                // A delayed player may finish a burst before its peer reports
+                // again. It can cancel the hold, never confirm or reverse it.
+                var lagging = runtime.LastDriftPair.Direction > 0 ? primaryProgress : participantProgress;
+                if (lagging.ObservedAtUtc == now &&
+                    Math.Abs(driftTicks) <= SyncConstants.SeekToleranceTicks &&
+                    Math.Abs(alignedTicks) <= SyncConstants.SeekToleranceTicks)
+                    runtime.ClearDriftHold();
+                return false;
+            }
+
+            if (Math.Abs(alignedTicks) < SyncConstants.DriftRepairThresholdSeconds * SessionSnapshot.TicksPerSecond)
+            {
+                runtime.ClearDriftHold();
+                return false;
+            }
+
+            int direction = Math.Sign(alignedTicks);
+            if (runtime.DriftAboveRepairThresholdSinceUtc.HasValue && runtime.LastDriftPair.Direction != direction)
+                runtime.ClearDriftHold();
+
+            // A report just before its peer's next tick can understate the gap.
+            // Projection alone cannot authorize a repair or consume this pair.
             if (absoluteDriftSeconds < SyncConstants.DriftRepairThresholdSeconds ||
-                (runtime.LastAutoRepairAtUtc.HasValue &&
-                 (now - runtime.LastAutoRepairAtUtc.Value).TotalSeconds < SyncConstants.DriftRepairCooldownSeconds))
-            {
-                runtime.DriftAboveRepairThresholdSinceUtc = null;
-                return false;
-            }
+                Math.Sign(driftSeconds) != direction) return false;
 
-            // A cached pair can neither confirm nor disprove drift. Two slow
-            // players may both send their next positions after the hold interval.
-            var primaryAt = runtime.ObservePosition(primaryUserId, primary, now).ObservedAtUtc;
-            var participantAt = runtime.ObservePosition(participantUserId, participant, now).ObservedAtUtc;
-            if (primaryAt != now && participantAt != now) return false;
+            runtime.DriftAboveRepairThresholdSinceUtc ??= now;
+            runtime.LastDriftPair = (now, direction);
 
-            // Preserve raw telemetry. Compare at the later report for control,
-            // without projecting an old position beyond the repair hold window.
-            var olderAt = primaryAt < participantAt ? primaryAt : participantAt;
-            double alignedDrift = driftSeconds + (primaryAt - participantAt).TotalSeconds *
-                (primaryAt > participantAt ? participant.PlaybackRate : primary.PlaybackRate);
-            if ((now - olderAt).TotalSeconds > SyncConstants.DriftRepairHoldSeconds ||
-                Math.Abs(alignedDrift) < SyncConstants.DriftRepairThresholdSeconds ||
-                Math.Sign(alignedDrift) != Math.Sign(driftSeconds))
-            {
-                runtime.DriftAboveRepairThresholdSinceUtc = null;
-                return false;
-            }
-
-            if (!runtime.DriftAboveRepairThresholdSinceUtc.HasValue ||
-                Math.Sign(previousDrift) != Math.Sign(driftSeconds))
-            {
-                runtime.DriftAboveRepairThresholdSinceUtc = now;
-                return false;
-            }
-
-            if (olderAt <= runtime.DriftAboveRepairThresholdSinceUtc.Value ||
-                (now - runtime.DriftAboveRepairThresholdSinceUtc.Value).TotalSeconds < SyncConstants.DriftRepairHoldSeconds)
+            if ((now - runtime.DriftAboveRepairThresholdSinceUtc.Value).TotalSeconds < SyncConstants.DriftRepairHoldSeconds)
             {
                 return false;
             }
 
-            runtime.DriftAboveRepairThresholdSinceUtc = null;
+            runtime.ClearDriftHold();
             runtime.RecordAutoRepairStarted(now, driftSeconds);
             runtime.RecordDriftDiagnosticEvent(
                 "drift_auto_repair_started", "started", driftSeconds, now);

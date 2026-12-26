@@ -2684,6 +2684,7 @@ namespace Emby.Plugins.WatchTogether
 
             if (!runtime.MissingSessionSinceUtc.HasValue)
             {
+                runtime.ClearDriftHold();
                 runtime.MissingSessionSinceUtc = now;
                 if (stoppedUsers.Contains(room.PrimaryUserId))
                 {

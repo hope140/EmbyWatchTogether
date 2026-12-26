@@ -169,7 +169,7 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         page._wtIsAdmin = undefined;
         page._wtTabsPermissionReady = false;
         page._wtConfigReady = false;
-        page._wtPluginConfiguration = null;
+        page._wtHadPollInterval = false;
         page._wtGitHubTokenReady = false;
         page._wtGitHubTokenCanClear = false;
         page._wtNativeTabsKey = null;
@@ -1466,10 +1466,10 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
     }
 
     var routePageNames = {
-        rooms: 'WatchTogetherRoomsV46',
-        invite: 'WatchTogetherInviteV46',
-        settings: 'WatchTogetherSettingsV46',
-        admin: 'WatchTogetherAdminV46'
+        rooms: 'WatchTogetherRoomsV48',
+        invite: 'WatchTogetherInviteV48',
+        settings: 'WatchTogetherSettingsV48',
+        admin: 'WatchTogetherAdminV48'
     };
 
     function currentRoute(page) {
@@ -1638,6 +1638,38 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         }
     }
 
+    function hasLegacySyncSetting(config) {
+        return ['PauseOtherOnPlaybackStop', 'NotifyOtherOnPlaybackStop', 'NotifyOnSyncActions',
+            'UpdateChannel'].some(function (key) {
+            if (!Object.prototype.hasOwnProperty.call(config, key)) return false;
+            var value = config[key];
+            if (key === 'UpdateChannel') return typeof value === 'string' && value.trim() !== '';
+            return typeof value === 'boolean' || value === 0 || value === 1 ||
+                (typeof value === 'string' && /^(true|false|0|1)$/i.test(value.trim()));
+        });
+    }
+
+    function validateConfigurationRead(page, config) {
+        if (!config || typeof config !== 'object' || Array.isArray(config)) {
+            throw new Error('incomplete_configuration');
+        }
+        // Remember presence, not a possibly stale value or a mutable host object.
+        // All three reads can be the first to include the interval.
+        if (Object.prototype.hasOwnProperty.call(config, 'PollIntervalSeconds')) {
+            if (!Number.isFinite(config.PollIntervalSeconds) || config.PollIntervalSeconds <= 0) {
+                throw new Error('incomplete_configuration');
+            }
+            page._wtHadPollInterval = true;
+        } else if (page._wtHadPollInterval || !hasLegacySyncSetting(config)) {
+            throw new Error('incomplete_configuration');
+        }
+    }
+
+    function enabledByDefault(value) {
+        return value !== false && value !== 0 &&
+            !(typeof value === 'string' && /^(false|0)$/i.test(value.trim()));
+    }
+
     function hasSyncSettings(config) {
         return !!config && typeof config.PauseOtherOnPlaybackStop === 'boolean' &&
             typeof config.NotifyOtherOnPlaybackStop === 'boolean' &&
@@ -1650,22 +1682,23 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         var notifyCheckbox = page.querySelector('#wtNotifyOtherOnPlaybackStop');
         var syncNotifyCheckbox = page.querySelector('#wtNotifyOnSyncActions');
         var updateChannel = page.querySelector('#wtUpdateChannel');
-        page._wtPluginConfiguration = config || {};
         page._wtConfigReady = true;
         if (pauseCheckbox) {
-            pauseCheckbox.checked = page._wtPluginConfiguration.PauseOtherOnPlaybackStop !== false;
+            pauseCheckbox.checked = enabledByDefault(config.PauseOtherOnPlaybackStop);
             pauseCheckbox.disabled = false;
         }
         if (notifyCheckbox) {
-            notifyCheckbox.checked = page._wtPluginConfiguration.NotifyOtherOnPlaybackStop !== false;
+            notifyCheckbox.checked = enabledByDefault(config.NotifyOtherOnPlaybackStop);
             notifyCheckbox.disabled = false;
         }
         if (syncNotifyCheckbox) {
-            syncNotifyCheckbox.checked = page._wtPluginConfiguration.NotifyOnSyncActions !== false;
+            syncNotifyCheckbox.checked = enabledByDefault(config.NotifyOnSyncActions);
             syncNotifyCheckbox.disabled = false;
         }
         if (updateChannel) {
-            updateChannel.value = page._wtPluginConfiguration.UpdateChannel === 'beta' ? 'beta' : 'stable';
+            // Match PluginConfiguration.NormalizeUpdateChannel.
+            updateChannel.value = typeof config.UpdateChannel === 'string' &&
+                config.UpdateChannel.toLowerCase() === 'beta' ? 'beta' : 'stable';
             updateChannel.disabled = false;
         }
         var saveButton = page.querySelector('#wtSaveConfig');
@@ -1678,6 +1711,7 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         setConfigStatus(page, t('正在读取配置…'));
         setConfigBusy(page, true);
         return pageRequest(page, 'config:read', function () { return ApiClient.getPluginConfiguration(pluginId); }).then(function (config) {
+            validateConfigurationRead(page, config);
             applyPluginConfiguration(page, config);
             setConfigStatus(page, '');
             return loadGitHubTokenStatus(page).then(function () {
@@ -1742,7 +1776,7 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
         setConfigBusy(page, true);
         setConfigStatus(page, '');
         return pageRequest(page, 'config:read', function () { return ApiClient.getPluginConfiguration(pluginId); }).then(function (config) {
-            if (!hasSyncSettings(config)) throw new Error('incomplete_configuration');
+            validateConfigurationRead(page, config);
             var submission = Object.assign({}, config, requested);
             saveStage = 'submit';
             return pageRequest(page, 'config:save', function () { return ApiClient.updatePluginConfiguration(pluginId, submission); });
@@ -1750,6 +1784,7 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
             saveStage = 'readback';
             return pageRequest(page, 'config:read', function () { return ApiClient.getPluginConfiguration(pluginId); });
         }).then(function (config) {
+            validateConfigurationRead(page, config);
             if (!hasSyncSettings(config)) throw new Error('incomplete_configuration');
             applyPluginConfiguration(page, config);
             if (Object.keys(requested).some(function (key) { return config[key] !== requested[key]; })) {

@@ -8,7 +8,7 @@
 
 ## 当前测试版
 
-- [v1.8.1.11 测试版说明](v1.8.1.11.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.11)。修复同账号多设备误控和重新同步跟随旧影片的问题，减少起播及进度补报时的意外暂停。
+- [v1.8.1.12 测试版说明](v1.8.1.12.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.12)。改进两端错开上报时的进度同步，减少补报后的意外暂停，支持在设置页修正旧配置。
 
 ## 历史正式版
 
@@ -30,6 +30,7 @@
 
 ## 历史测试版
 
+- [v1.8.1.11](v1.8.1.11.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.11)。修复同账号多设备误控和重新同步跟随旧影片的问题，减少起播及进度补报时的意外暂停。
 - [v1.8.1.10](v1.8.1.10.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.10)：修复短暂断报后一次补齐播放进度被误判为手动跳转的问题。
 - [v1.8.1.9](v1.8.1.9.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.9)：恢复内置 GitHub 签名自动更新（计划任务、更新通道与可选 GitHub Token 设置，支持 10 种界面语言），缓存键升至 `V45`。
 - [v1.8.1.8](v1.8.1.8.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.8)：优化多房间接力调度、按需唤醒、长时运行内存边界、状态查询减锁与诊断准确性。

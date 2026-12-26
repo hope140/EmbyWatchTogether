@@ -100,6 +100,12 @@ namespace Emby.Plugins.WatchTogether
 
         public const double DriftRepairHoldSeconds = 5.0;
 
+        // Limit the age of corroborating reports independently of the 5s hold.
+        internal const double DriftEvidenceTimeoutSeconds = 30.0;
+
+        // Allow one default server poll of timing jitter over a slow report interval.
+        internal const double DriftProgressToleranceSeconds = SyncEngineOptions.DefaultPollIntervalSeconds;
+
         public const double DriftRepairCooldownSeconds = 120.0;
 
         // Participant initiated resync requests are coalesced for a short

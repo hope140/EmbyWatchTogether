@@ -43,16 +43,16 @@ Plugin ──> WatchTogetherEntryPoint ──> RoomManager ──> RoomStore (ro
 
 - **起播 `Barrier`**：按 `Pause → Seek（仅非锚点端）→ Restore` 推进，已满足且无 Pending 的阶段在同轮继续，发出命令后等待后续快照确认。等待客户端上报首个有效播放位置时受独立 15 秒就绪超时保护（`BarrierPositionReadyTimeoutSeconds`），避免慢加载被过早打断或异常会话永久卡住。Seek 失败冻结原目标与原播放意图并在 15 秒总预算内重试，仅检测到锚点无法由当前命令解释的新操作时显式重建。
 - **主控暂停时的播放态入房**。被控先在播放态执行必要的 `Seek`，随后观察进度（至少 100ms 且观察满 1 秒或接近 2 秒容差上限，最长 5 秒）再请求暂停。起播跳转未确认时记录主控最新的暂停或播放意图，等跳转确认或失效后再处理，避免过早向主控发出暂停。主控一直暂停时不发 `Unpause`。
-- **正常 `Watching` 与 `Recovering`**：传播明确暂停/继续和明显手动 Seek（阈值随观测的命令确认延迟上调，默认 4 秒起）。仅原始远控标志短暂丢失、同 Session/Item 有效能力仍在且无 Pending 时，给予 8 秒内存恢复窗口（不发命令）。仅非 Primary 参与者会话短暂消失时进入 `Recovering`（10 秒窗口，只接受原 User/SessionId/ItemId 恢复后重跑 Barrier）。双方正常播放且无进行中操作时记录 signed drift，原始偏差与按观测时刻校正的偏差都需达到 3 秒、方向一致，且 5 秒后双方都已更新位置才会发起一次对齐，冷却 120 秒。取舍见 [ADR-003](adr/003-playback-stability.md)。
+- **正常 `Watching` 与 `Recovering`**：传播明确暂停/继续和明显手动 Seek（阈值随观测的命令确认延迟上调，默认 4 秒起）。仅原始远控标志短暂丢失、同 Session/Item 有效能力仍在且无 Pending 时，给予 8 秒内存恢复窗口（不发命令）。仅非 Primary 参与者会话短暂消失时进入 `Recovering`（10 秒窗口，只接受原 User/SessionId/ItemId 恢复后重跑 Barrier）。双方正常播放且无进行中操作时记录原始位置差。两端上报相隔不超过 5 秒时按播放速率校正，超过时仅在双方进度连续且观测区间重叠时插值。原始与校正后的偏差绝对值均达到 3 秒且同向，至少 5 秒后双方新上报再次确认才发起对齐，冷却 120 秒。补报追平或证据过期时撤销计时。取舍见 [ADR-003](adr/003-playback-stability.md)。
 - **主控换片与 `Handoff`**：主控在 `Watching` 中切换 Item 时进入独立 `Handoff` runtime（绑定目标 Item、两端 Session identity 和 generation），向非 Primary 端发出有界 `PlayItem` 并等待同身份目标确认后再入 `Barrier`。自动换片需等待参与者加载时，主控在同一目标/会话/媒体至少观察 1 秒且位置推进后请求暂停（需后续快照 ACK），确认后保留原播放意图并向主控发送等待提示；若主控提前恢复播放则退休旧恢复意图，改为原 10 秒期限内无控制自然对齐观察（双方稳定播放且误差 ≤2 秒持续 1 秒即进 `Watching`），失败则置内存 `HandoffRequiresResync` 直到显式重新同步。参与者自行换片不触发主控跟随。取舍见 [ADR-002](adr/002-media-handoff.md)。
 - **停止确认与播放代次过滤**：`PlaybackStopped` 只唤醒轮询并在 `StoppedPlaybackFilter` 按实际 `SessionInfo` 与 `PlaySessionId` 通过共享的停止信号撤销同一次播放的所有快照，不强引用每次替换的状态标记（兼容 Emby 4.10 Stop 前替换 `PlayState` 的行为）；内置命令发送器在调用 Emby 前复核目标快照以及房间 gate 内捕获的来源快照停止标记（`Pause` 仅复核目标）。`Watching` 停止/离线持续 2 秒确认停止（同时作为换片观察窗），之后保留最多 10 秒晚到换片候选（允许原参与者仅 raw 远控暂失时只等待不发命令）。确认停止后若双方同视频进度差 >5 秒，保持 `Waiting` 并返回 `stop_resume_confirmation_required`，由房间内显式重新同步恢复。
 
 ## 嵌入式 UI
 
-- **页面与缓存键**：共享嵌入式 HTML/AMD 控制器拆分为房间、创建与邀请、设置、后台管理（仅管理员）四页，当前页面与控制器键为 `WatchTogetherRoomsV46`、`WatchTogetherInviteV46`、`WatchTogetherSettingsV46`、`WatchTogetherAdminV46` 与 `WatchTogetherNativeV46.js`（仅房间页注册到用户菜单；菜单名按服务器 `UICulture` 显示“同映”或“Watch Together”）。词典独立存放在 `translations.json`，构建时嵌入同一个 AMD 控制器。修改页面、脚本或词典时同步递增这些键。
+- **页面与缓存键**：共享嵌入式 HTML/AMD 控制器拆分为房间、创建与邀请、设置、后台管理（仅管理员）四页，当前页面与控制器键为 `WatchTogetherRoomsV48`、`WatchTogetherInviteV48`、`WatchTogetherSettingsV48`、`WatchTogetherAdminV48` 与 `WatchTogetherNativeV48.js`（仅房间页注册到用户菜单；菜单名按服务器 `UICulture` 显示“同映”或“Watch Together”）。词典独立存放在 `translations.json`，构建时嵌入同一个 AMD 控制器。修改页面、脚本或词典时同步递增这些键。
 - **权限与生命周期**：页面通过 `getCurrentUser({ enableCache: false })` 核对当前用户 ID 与 `Policy.IsAdministrator` 后再注册 `mainTabsManager` 标签；角色读取失败不授予管理权限，仅管理员请求 `/WatchTogether/Users` 与 `/WatchTogether/GitHubToken`（Token 不回显，离页清空敏感输入）。所有异步回写、确认对话框、图片事件和离页清理均绑定页面代次、账号与服务器身份；清理时同步恢复静态操作按钮状态。
 - **布局与控件**：沿用宿主 `readOnlyContent auto-center` 侧栏对齐，在插件作用域扩展至最大 1180px，窄屏堆叠单列；表单控件使用宿主原生 `emby-input`、`emby-select`（4 个单选控件）、`emby-checkbox`、`emby-button`（保留动态构造类，显式 flex 居中，普通操作 `raised raised-outline`，主操作 `raised button-submit`）。
-- **轮询、媒体与反馈**：房间页请求 `Scope=mine`，后台页请求 `Scope=all&IncludePlayback=true`，前台每秒轮询、后台暂停并按路径去重。房间片名与背景图在严格状态/成员/同 Item 校验及 10 秒新鲜度内通过当前用户 `getItem` 与同源 `getImageUrl` 读取；头像仅取当前房间两名成员并经同源 `getUserImageUrl` 加载，失败回退首字并在代次内抑制重试。片名与图片地址不进入诊断导出。创建结果、列表刷新错误与配置保存三阶段（读取/提交/回读）分别独立反馈。 设置页在保存前记录三个开关与更新通道，回读四项均匹配才提示成功。
+- **轮询、媒体与反馈**：房间页请求 `Scope=mine`，后台页请求 `Scope=all&IncludePlayback=true`，前台每秒轮询、后台暂停并按路径去重。房间片名与背景图在严格状态/成员/同 Item 校验及 10 秒新鲜度内通过当前用户 `getItem` 与同源 `getImageUrl` 读取；头像仅取当前房间两名成员并经同源 `getUserImageUrl` 加载，失败回退首字并在代次内抑制重试。片名与图片地址不进入诊断导出。创建结果、列表刷新错误与配置保存三阶段（读取/提交/回读）分别独立反馈。设置页允许修正旧配置。保存前重新读取配置，只覆盖三个开关与更新通道，回读时四项类型和值均匹配才提示成功。页面一旦读到有效的轮询间隔，后续配置响应都须包含该字段且为有限正数。
 
 ## 发布与更新信任边界
 

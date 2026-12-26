@@ -11,16 +11,33 @@ namespace Emby.Plugins.WatchTogether
         internal PositionObservation(DateTimeOffset observedAtUtc)
             : this(observedAtUtc, 0, default) { }
 
-        private PositionObservation(DateTimeOffset observedAtUtc, double catchUpTicks, DateTimeOffset catchUpUntilUtc)
+        private PositionObservation(DateTimeOffset observedAtUtc, double catchUpTicks, DateTimeOffset catchUpUntilUtc,
+            (long DurationTicks, double Rate) steadyInterval = default)
         {
             ObservedAtUtc = observedAtUtc;
             _catchUpTicks = catchUpTicks;
             _catchUpUntilUtc = catchUpUntilUtc;
+            _steadyInterval = steadyInterval;
         }
 
         internal DateTimeOffset ObservedAtUtc { get; }
         private readonly double _catchUpTicks;
         private readonly DateTimeOffset _catchUpUntilUtc;
+        private readonly (long DurationTicks, double Rate) _steadyInterval;
+
+        // Interpolate the newer player's progress back to the older report.
+        // Both players must have advanced normally, and the target time must
+        // fall strictly between two distinct reports on the newer side.
+        internal bool TryInterpolateSince(PositionObservation older, out double advanceTicks)
+        {
+            var gap = ObservedAtUtc - older.ObservedAtUtc;
+            advanceTicks = 0;
+            if (older._steadyInterval.DurationTicks == 0 ||
+                gap.Ticks <= 0 || gap.Ticks >= _steadyInterval.DurationTicks) return false;
+
+            advanceTicks = gap.Ticks * _steadyInterval.Rate;
+            return true;
+        }
 
         internal PositionObservation Next(SessionSnapshot previous, SessionSnapshot current, DateTimeOffset now)
         {
@@ -38,11 +55,20 @@ namespace Emby.Plugins.WatchTogether
             // A delayed player can report a small intermediate step before the
             // actual catch-up. Keep only the remaining natural distance and never
             // renew a burst's deadline just because another partial report arrived.
-            double expected = previous.ProjectPositionTicks(Math.Max(0, (now - ObservedAtUtc).TotalSeconds));
+            var interval = now - ObservedAtUtc;
+            double expected = previous.ProjectPositionTicks(Math.Max(0, interval.TotalSeconds));
             if (now <= _catchUpUntilUtc && _catchUpTicks > 0)
                 return new PositionObservation(now, Math.Max(0, expected + _catchUpTicks - current.PositionTicks), _catchUpUntilUtc);
 
             double missing = expected - current.PositionTicks;
+            if (interval.TotalSeconds > SyncConstants.DriftRepairHoldSeconds &&
+                interval.TotalSeconds < SyncConstants.DriftEvidenceTimeoutSeconds &&
+                Math.Abs(missing) <= SyncConstants.DriftProgressToleranceSeconds * SessionSnapshot.TicksPerSecond)
+            {
+                double measuredRate = (current.PositionTicks - previous.PositionTicks) / (double)interval.Ticks;
+                return new PositionObservation(now, 0, default, (interval.Ticks, measuredRate));
+            }
+
             return missing >= SyncConstants.SeekDetectionFloorSeconds * SessionSnapshot.TicksPerSecond
                 ? new PositionObservation(now, missing, now.AddSeconds(SyncConstants.ProgressCatchUpWindowSeconds))
                 : new PositionObservation(now);
