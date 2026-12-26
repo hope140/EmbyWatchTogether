@@ -13,7 +13,7 @@ Watch together with another person on the same Emby Server. Create a room, open 
 | Channel | Current version | For whom |
 | --- | --- | --- |
 | Stable | [v1.8.1.0](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.0) · [notes](docs/releases/v1.8.1.0.md) | First installs and everyday use |
-| Beta | [v1.8.1.8](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.8) · [notes](docs/releases/v1.8.1.8.md) | Try the latest changes; manual installation |
+| Beta | [v1.8.1.11](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.11) · [notes](docs/releases/v1.8.1.11.md) | Fixes commands going to the wrong device and resync opening the previous video. Reduces unintended pauses. |
 
 Choose the stable release for a first install. The interface supports Simplified and Traditional Chinese, English, Japanese, Korean, Russian, French, German, Spanish, and Brazilian Portuguese. See all [release notes](docs/releases/README.md) and the [client compatibility record](docs/client-compatibility.md).
 
@@ -31,6 +31,8 @@ Choose the stable release for a first install. The interface supports Simplified
 3. Start Emby Server and check **Dashboard → Plugins → Watch Together** for the plugin and its settings page.
 
 Back up the old DLL before upgrading so you can roll back. The package contains one DLL; no source checkout or sidecar process is needed.
+
+If you use a beta from v1.8.1.2 through v1.8.1.8, replace the DLL manually as described above. Starting with v1.8.1.9, the built-in [scheduled task](#settings-and-updates) can install signed updates again.
 
 ## Get started
 
