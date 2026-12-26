@@ -13,7 +13,7 @@
 | 通道 | 当前版本 | 适合谁 |
 | --- | --- | --- |
 | 正式版 | [v1.8.1.0](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.0) · [说明](docs/releases/v1.8.1.0.md) | 首次安装和日常使用 |
-| 测试版 | [v1.8.1.11](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.11) · [说明](docs/releases/v1.8.1.11.md) | 修复多设备误控和重新同步跟随旧影片的问题，减少意外暂停 |
+| 测试版 | [v1.8.1.12](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.12) · [说明](docs/releases/v1.8.1.12.md) | 改进两端错开上报时的进度同步，减少补报后的意外暂停，支持在设置页修正旧配置。 |
 
 首次安装请选择正式版。支持简繁中文、英文、日语、韩语、俄语、法语、德语、西班牙语和巴西葡萄牙语。查看[全部版本说明](docs/releases/README.md)和[客户端兼容性记录](docs/client-compatibility.md)。
 
