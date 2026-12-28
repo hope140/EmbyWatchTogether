@@ -11,7 +11,7 @@
 | 通道 | 下载 | 适合谁 |
 | --- | --- | --- |
 | 正式版 | [v1.8.1.0](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.0) · [说明](docs/releases/v1.8.1.0.md) | 首次安装、日常使用 |
-| 测试版 | [v1.8.1.12](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.12) · [说明](docs/releases/v1.8.1.12.md) | 改进两端错开上报时的进度同步，减少补报后的意外暂停，支持在设置页修正旧配置。 |
+| 测试版 | [v1.8.1.13](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.13) · [说明](docs/releases/v1.8.1.13.md) | 新增可选原生 WebSocket v1 实时同步通道（双端操控、缓冲等待、主控切集），兼容端优先、普通客户端无缝兜底。 |
 
 ## 安装
 

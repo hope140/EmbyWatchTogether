@@ -63,6 +63,8 @@ namespace Emby.Plugins.WatchTogether
 
         public ICommandIssuer Issuer { get; internal set; }
 
+        public RealtimeSyncCoordinator RealtimeSync { get; internal set; }
+
         public string ServerId { get; internal set; }
 
         public IServerApplicationHost ApplicationHost { get; internal set; }

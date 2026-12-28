@@ -28,6 +28,7 @@ namespace Emby.Plugins.WatchTogether
         private RoomInvitationManager _invitations;
         private SessionBridge _bridge;
         private ICommandIssuer _issuer;
+        private RealtimeSyncCoordinator _realtimeSync;
         private SyncEngine _syncEngine;
         private bool _disposed;
 
@@ -61,6 +62,7 @@ namespace Emby.Plugins.WatchTogether
                 var previousApplicationHost = plugin.ApplicationHost;
                 var previousServerId = plugin.ServerId;
                 SessionBridge bridge = null;
+                RealtimeSyncCoordinator realtimeSync = null;
                 SyncEngine syncEngine = null;
                 RoomInvitationManager invitations = null;
                 bool configurationSubscribed = false;
@@ -80,6 +82,14 @@ namespace Emby.Plugins.WatchTogether
                     var issuer = new SessionBridgeCommandIssuer(bridge, _logManager);
                     var options = SyncEngineOptions.From(plugin.Configuration);
 
+                    realtimeSync = new RealtimeSyncCoordinator(
+                        rooms,
+                        _sessionManager,
+                        _jsonSerializer,
+                        plugin.ResolveServerId,
+                        logManager: _logManager,
+                        wakeEngine: () => _syncEngine?.RequestImmediatePoll());
+
                     syncEngine = new SyncEngine(
                         rooms,
                         provider,
@@ -91,7 +101,8 @@ namespace Emby.Plugins.WatchTogether
                         notifyOnSyncActions: options.NotifyOnSyncActions,
                         messageIssuer: issuer,
                         logManager: _logManager,
-                        notificationLanguage: userId => notificationLanguages?.GetLanguage(userId) ?? "zh");
+                        notificationLanguage: userId => notificationLanguages?.GetLanguage(userId) ?? "zh",
+                        realtimeSync: realtimeSync);
 
                     // Keep the internal ownership visible to event handlers while
                     // withholding all runtime references from Plugin until Start
@@ -103,6 +114,7 @@ namespace Emby.Plugins.WatchTogether
                     _invitations = invitations;
                     _bridge = bridge;
                     _issuer = issuer;
+                    _realtimeSync = realtimeSync;
                     _syncEngine = syncEngine;
 
                     plugin.ConfigurationChanged += OnConfigurationChanged;
@@ -130,6 +142,7 @@ namespace Emby.Plugins.WatchTogether
                     plugin.Invitations = invitations;
                     plugin.Bridge = bridge;
                     plugin.Issuer = issuer;
+                    plugin.RealtimeSync = realtimeSync;
                 }
                 catch (Exception ex)
                 {
@@ -153,6 +166,11 @@ namespace Emby.Plugins.WatchTogether
                     if (string.Equals(plugin.ServerId, previousServerId, StringComparison.Ordinal) == false)
                     {
                         plugin.ServerId = previousServerId;
+                    }
+
+                    if (ReferenceEquals(_realtimeSync, realtimeSync))
+                    {
+                        _realtimeSync = null;
                     }
 
                     if (ReferenceEquals(_syncEngine, syncEngine))
@@ -179,6 +197,15 @@ namespace Emby.Plugins.WatchTogether
                     catch (Exception disposeException)
                     {
                         LogStartupException("Watch Together 启动失败后的邀请清理失败。", disposeException);
+                    }
+
+                    try
+                    {
+                        realtimeSync?.Dispose();
+                    }
+                    catch (Exception disposeException)
+                    {
+                        LogStartupException("Watch Together 启动失败后的实时同步清理失败。", disposeException);
                     }
 
                     try
@@ -216,6 +243,7 @@ namespace Emby.Plugins.WatchTogether
                 _disposed = true;
                 var plugin = _plugin;
                 var bridge = _bridge;
+                var realtimeSync = _realtimeSync;
                 var syncEngine = _syncEngine;
                 var invitations = _invitations;
 
@@ -229,6 +257,7 @@ namespace Emby.Plugins.WatchTogether
                 _rooms = null;
                 _invitations = null;
                 _issuer = null;
+                _realtimeSync = null;
                 _syncEngine = null;
                 _bridge = null;
 
@@ -239,6 +268,15 @@ namespace Emby.Plugins.WatchTogether
                 catch (Exception ex)
                 {
                     LogStartupException("Watch Together 停止邀请管理器失败。", ex);
+                }
+
+                try
+                {
+                    realtimeSync?.Dispose();
+                }
+                catch (Exception ex)
+                {
+                    LogStartupException("Watch Together 停止实时同步协调器失败。", ex);
                 }
 
                 try
@@ -293,6 +331,11 @@ namespace Emby.Plugins.WatchTogether
             if (ReferenceEquals(plugin.Issuer, _issuer))
             {
                 plugin.Issuer = null;
+            }
+
+            if (ReferenceEquals(plugin.RealtimeSync, _realtimeSync))
+            {
+                plugin.RealtimeSync = null;
             }
         }
 

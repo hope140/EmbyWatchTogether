@@ -11,7 +11,7 @@ Watch together with another person on the same Emby Server using separate accoun
 | Channel | Download | For whom |
 | --- | --- | --- |
 | Stable | [v1.8.1.0](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.0) · [notes](docs/releases/v1.8.1.0.md) | First installs and everyday use |
-| Beta | [v1.8.1.12](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.12) · [notes](docs/releases/v1.8.1.12.md) | Improves sync when players report progress at different times, reduces unexpected pauses after delayed updates, and lets you correct older settings. |
+| Beta | [v1.8.1.13](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.13) · [notes](docs/releases/v1.8.1.13.md) | Adds an optional native WebSocket v1 real-time sync channel (dual-peer play/pause/seek, buffering wait, primary item switch) with seamless fallback to server polling. |
 
 ## Install
 

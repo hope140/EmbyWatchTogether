@@ -52,6 +52,12 @@ namespace Emby.Plugins.WatchTogether
         public RoomState State { get; set; } = RoomState.Waiting;
 
         /// <summary>
+        /// True while the room is actively coordinated over the v1 real-time
+        /// WebSocket channel and legacy SyncEngine remote control is yielded.
+        /// </summary>
+        public bool RealtimeSyncActive { get; internal set; }
+
+        /// <summary>
         /// Set when the session snapshot provider has been unavailable long
         /// enough that the room can no longer safely use its in-memory sync
         /// state. This is deliberately separate from <see cref="Error"/> so
