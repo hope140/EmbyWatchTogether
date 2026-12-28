@@ -13,7 +13,7 @@
 | 通道 | 当前版本 | 适合谁 |
 | --- | --- | --- |
 | 正式版 | [v1.8.1.0](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.0) · [说明](docs/releases/v1.8.1.0.md) | 首次安装和日常使用 |
-| 测试版 | [v1.8.1.13](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.13) · [说明](docs/releases/v1.8.1.13.md) | 新增可选 Emby 原生 WebSocket v1 实时同步通道（双端播放/暂停/跳转、缓冲等待与主控切集），不兼容或异常时自动无缝回退旧版服务端同步。 |
+| 测试版 | [v1.8.1.14](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.14) · [说明](docs/releases/v1.8.1.14.md) | 为原生 WebSocket v1 实时同步通道补齐非阻塞多语言 Toast 提示（对齐、暂停/继续/跳转、缓冲等待与主控切集），复用原有通知开关，不兼容端自动兜底。 |
 
 首次安装请选择正式版。支持简繁中文、英文、日语、韩语、俄语、法语、德语、西班牙语和巴西葡萄牙语。查看[全部版本说明](docs/releases/README.md)和[客户端兼容性记录](docs/client-compatibility.md)。
 

@@ -8,7 +8,7 @@
 
 ## 当前测试版
 
-- [v1.8.1.13 测试版说明](v1.8.1.13.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.13)。新增可选 Emby 原生 WebSocket v1 实时同步通道（双端播放/暂停/跳转、缓冲等待、主控切集），异常或断连时自动无缝回退原有纯服务端同步。
+- [v1.8.1.14 测试版说明](v1.8.1.14.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.14)。为原生 WebSocket v1 实时同步通道补齐非阻塞多语言 Toast 提示（对齐、暂停/继续/跳转、缓冲等待与主控切集），复用原有通知开关与能力过滤。
 
 
 ## 历史正式版
@@ -32,6 +32,7 @@
 
 ## 历史测试版
 
+- [v1.8.1.13 测试版说明](v1.8.1.13.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.13)。新增可选 Emby 原生 WebSocket v1 实时同步通道（双端播放/暂停/跳转、缓冲等待、主控切集），异常或断连时自动无缝回退原有纯服务端同步。
 - [v1.8.1.12 测试版说明](v1.8.1.12.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.12)。改进两端错开上报时的进度同步，减少补报后的意外暂停，支持在设置页修正旧配置。
 - [v1.8.1.11 测试版说明](v1.8.1.11.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.11)。修复同账号多设备误控和重新同步跟随旧影片的问题，减少起播及进度补报时的意外暂停。
 - [v1.8.1.10 测试版说明](v1.8.1.10.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.10)。改进播放进度判断，减少上报短暂延迟或缓冲恢复时误触发的暂停与跳转。
