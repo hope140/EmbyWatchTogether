@@ -21,7 +21,11 @@ namespace Emby.Plugins.WatchTogether
             ["管理员已请求暂停播放"] = "An administrator requested that playback be paused.",
             ["管理员已请求继续播放"] = "An administrator requested that playback resume.",
             ["管理员已发起重新同步，请稍候"] = "An administrator requested resynchronization. Please wait.",
-            ["参与者已请求重新同步，请稍候"] = "A participant requested resynchronization. Please wait."
+            ["参与者已请求重新同步，请稍候"] = "A participant requested resynchronization. Please wait.",
+            ["对方已暂停播放"] = "The other participant paused playback.",
+            ["对方已继续播放"] = "The other participant resumed playback.",
+            ["对方已调整播放进度"] = "The other participant adjusted the playback position.",
+            ["对方已缓冲完成，继续播放"] = "Buffering finished. Resuming playback."
         };
 
         private static readonly IReadOnlyDictionary<string, string> TraditionalChinese = new Dictionary<string, string>
@@ -39,7 +43,11 @@ namespace Emby.Plugins.WatchTogether
             ["管理员已请求暂停播放"] = "管理員已請求暫停播放",
             ["管理员已请求继续播放"] = "管理員已請求繼續播放",
             ["管理员已发起重新同步，请稍候"] = "管理員已發起重新同步，請稍候",
-            ["参与者已请求重新同步，请稍候"] = "參與者已請求重新同步，請稍候"
+            ["参与者已请求重新同步，请稍候"] = "參與者已請求重新同步，請稍候",
+            ["对方已暂停播放"] = "對方已暫停播放",
+            ["对方已继续播放"] = "對方已繼續播放",
+            ["对方已调整播放进度"] = "對方已調整播放進度",
+            ["对方已缓冲完成，继续播放"] = "對方已緩衝完成，繼續播放"
         };
 
         private static readonly IReadOnlyDictionary<string, string> Japanese = new Dictionary<string, string>
@@ -57,7 +65,11 @@ namespace Emby.Plugins.WatchTogether
             ["管理员已请求暂停播放"] = "管理者が再生の一時停止をリクエストしました。",
             ["管理员已请求继续播放"] = "管理者が再生の再開をリクエストしました。",
             ["管理员已发起重新同步，请稍候"] = "管理者が再同期をリクエストしました。しばらくお待ちください。",
-            ["参与者已请求重新同步，请稍候"] = "参加者が再同期をリクエストしました。しばらくお待ちください。"
+            ["参与者已请求重新同步，请稍候"] = "参加者が再同期をリクエストしました。しばらくお待ちください。",
+            ["对方已暂停播放"] = "相手が再生を一時停止しました。",
+            ["对方已继续播放"] = "相手が再生を再開しました。",
+            ["对方已调整播放进度"] = "相手が再生位置を変更しました。",
+            ["对方已缓冲完成，继续播放"] = "バッファリングが完了しました。再生を再開します。"
         };
 
         private static readonly IReadOnlyDictionary<string, string> Korean = new Dictionary<string, string>
@@ -75,7 +87,11 @@ namespace Emby.Plugins.WatchTogether
             ["管理员已请求暂停播放"] = "관리자가 재생 일시 정지를 요청했습니다.",
             ["管理员已请求继续播放"] = "관리자가 재생 재개를 요청했습니다.",
             ["管理员已发起重新同步，请稍候"] = "관리자가 다시 동기화를 요청했습니다. 잠시 기다려 주세요.",
-            ["参与者已请求重新同步，请稍候"] = "참가자가 다시 동기화를 요청했습니다. 잠시 기다려 주세요."
+            ["参与者已请求重新同步，请稍候"] = "참가자가 다시 동기화를 요청했습니다. 잠시 기다려 주세요.",
+            ["对方已暂停播放"] = "상대방이 재생을 일시 정지했습니다.",
+            ["对方已继续播放"] = "상대방이 재생을 다시 시작했습니다.",
+            ["对方已调整播放进度"] = "상대방이 재생 위치를 변경했습니다.",
+            ["对方已缓冲完成，继续播放"] = "버퍼링이 완료되어 재생을 계속합니다."
         };
 
         private static readonly IReadOnlyDictionary<string, string> Russian = new Dictionary<string, string>
@@ -93,7 +109,11 @@ namespace Emby.Plugins.WatchTogether
             ["管理员已请求暂停播放"] = "Администратор запросил паузу воспроизведения.",
             ["管理员已请求继续播放"] = "Администратор запросил возобновление воспроизведения.",
             ["管理员已发起重新同步，请稍候"] = "Администратор запросил повторную синхронизацию. Подождите немного.",
-            ["参与者已请求重新同步，请稍候"] = "Участник запросил повторную синхронизацию. Подождите немного."
+            ["参与者已请求重新同步，请稍候"] = "Участник запросил повторную синхронизацию. Подождите немного.",
+            ["对方已暂停播放"] = "Другой участник поставил воспроизведение на паузу.",
+            ["对方已继续播放"] = "Другой участник возобновил воспроизведение.",
+            ["对方已调整播放进度"] = "Другой участник изменил позицию воспроизведения.",
+            ["对方已缓冲完成，继续播放"] = "Буферизация завершена. Воспроизведение продолжается."
         };
 
         private static readonly IReadOnlyDictionary<string, string> French = new Dictionary<string, string>
@@ -111,7 +131,11 @@ namespace Emby.Plugins.WatchTogether
             ["管理员已请求暂停播放"] = "Un administrateur a demandé de mettre la lecture en pause.",
             ["管理员已请求继续播放"] = "Un administrateur a demandé de reprendre la lecture.",
             ["管理员已发起重新同步，请稍候"] = "Un administrateur a demandé une resynchronisation. Patientez un instant.",
-            ["参与者已请求重新同步，请稍候"] = "Un participant a demandé une resynchronisation. Patientez un instant."
+            ["参与者已请求重新同步，请稍候"] = "Un participant a demandé une resynchronisation. Patientez un instant.",
+            ["对方已暂停播放"] = "L’autre participant a mis la lecture en pause.",
+            ["对方已继续播放"] = "L’autre participant a repris la lecture.",
+            ["对方已调整播放进度"] = "L’autre participant a ajusté la position de lecture.",
+            ["对方已缓冲完成，继续播放"] = "Mise en mémoire tampon terminée. Reprise de la lecture."
         };
 
         private static readonly IReadOnlyDictionary<string, string> German = new Dictionary<string, string>
@@ -129,7 +153,11 @@ namespace Emby.Plugins.WatchTogether
             ["管理员已请求暂停播放"] = "Ein Administrator hat angefordert, die Wiedergabe zu pausieren.",
             ["管理员已请求继续播放"] = "Ein Administrator hat angefordert, die Wiedergabe fortzusetzen.",
             ["管理员已发起重新同步，请稍候"] = "Die Administration hat eine erneute Synchronisierung angefordert. Bitte kurz warten.",
-            ["参与者已请求重新同步，请稍候"] = "Ein Teilnehmer hat eine erneute Synchronisierung angefordert. Bitte kurz warten."
+            ["参与者已请求重新同步，请稍候"] = "Ein Teilnehmer hat eine erneute Synchronisierung angefordert. Bitte kurz warten.",
+            ["对方已暂停播放"] = "Die andere Person hat die Wiedergabe pausiert.",
+            ["对方已继续播放"] = "Die andere Person hat die Wiedergabe fortgesetzt.",
+            ["对方已调整播放进度"] = "Die andere Person hat die Wiedergabeposition geändert.",
+            ["对方已缓冲完成，继续播放"] = "Pufferung abgeschlossen. Die Wiedergabe wird fortgesetzt."
         };
 
         private static readonly IReadOnlyDictionary<string, string> Spanish = new Dictionary<string, string>
@@ -147,7 +175,11 @@ namespace Emby.Plugins.WatchTogether
             ["管理员已请求暂停播放"] = "Un administrador ha solicitado pausar la reproducción.",
             ["管理员已请求继续播放"] = "Un administrador ha solicitado reanudar la reproducción.",
             ["管理员已发起重新同步，请稍候"] = "Un administrador solicitó resincronizar. Un momento.",
-            ["参与者已请求重新同步，请稍候"] = "Un participante solicitó resincronizar. Un momento."
+            ["参与者已请求重新同步，请稍候"] = "Un participante solicitó resincronizar. Un momento.",
+            ["对方已暂停播放"] = "El otro participante pausó la reproducción.",
+            ["对方已继续播放"] = "El otro participante reanudó la reproducción.",
+            ["对方已调整播放进度"] = "El otro participante ajustó la posición de reproducción.",
+            ["对方已缓冲完成，继续播放"] = "Carga completada. Reanudando la reproducción."
         };
 
         private static readonly IReadOnlyDictionary<string, string> BrazilianPortuguese = new Dictionary<string, string>
@@ -165,7 +197,11 @@ namespace Emby.Plugins.WatchTogether
             ["管理员已请求暂停播放"] = "Um administrador solicitou que a reprodução fosse pausada.",
             ["管理员已请求继续播放"] = "Um administrador solicitou a retomada da reprodução.",
             ["管理员已发起重新同步，请稍候"] = "Um administrador solicitou a ressincronização. Aguarde.",
-            ["参与者已请求重新同步，请稍候"] = "Um participante solicitou a ressincronização. Aguarde."
+            ["参与者已请求重新同步，请稍候"] = "Um participante solicitou a ressincronização. Aguarde.",
+            ["对方已暂停播放"] = "O outro participante pausou a reprodução.",
+            ["对方已继续播放"] = "O outro participante retomou a reprodução.",
+            ["对方已调整播放进度"] = "O outro participante ajustou a posição de reprodução.",
+            ["对方已缓冲完成，继续播放"] = "Carregamento concluído. Retomando a reprodução."
         };
 
         private static readonly IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Translations =

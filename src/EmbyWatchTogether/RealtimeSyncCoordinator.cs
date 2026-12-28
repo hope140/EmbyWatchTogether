@@ -36,7 +36,10 @@ namespace Emby.Plugins.WatchTogether
     {
         private const int MaxTrackedConnections = 128;
         private const int MaxRecentEventIds = 32;
+        private const int NotificationTimeoutMs = 3000;
+        private const string NotificationHeader = "一起观看";
         private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(3);
+        private static readonly TimeSpan PendingSwitchItemTtl = TimeSpan.FromSeconds(60);
 
         private readonly RoomManager _rooms;
         private readonly ISessionManager _sessionManager;
@@ -46,6 +49,10 @@ namespace Emby.Plugins.WatchTogether
         private readonly ILogger _logger;
         private readonly TimeSpan _leaseTimeout;
         private readonly Action _wakeEngine;
+        private readonly IMessageIssuer _messageIssuer;
+        private readonly Func<string, string> _notificationLanguage;
+        private readonly SyncNotificationDispatcher _notifications = new SyncNotificationDispatcher();
+        private bool _notifyOnSyncActions;
 
         private readonly object _lock = new object();
         private readonly Dictionary<Guid, ClientLease> _leasesByConnId =
@@ -54,7 +61,24 @@ namespace Emby.Plugins.WatchTogether
             new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, RealtimeRoomState> _realtimeRooms =
             new Dictionary<string, RealtimeRoomState>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, (string ItemId, DateTimeOffset AtUtc)> _pendingSwitchItemByRoom =
+            new Dictionary<string, (string, DateTimeOffset)>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, long> _notificationGenByKey =
+            new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         private bool _disposed;
+
+        private sealed class PendingRealtimeNotice
+        {
+            public Room Room { get; set; }
+            public string UserId { get; set; }
+            public string DeviceId { get; set; }
+            public string SessionId { get; set; }
+            public string ItemId { get; set; }
+            public string Text { get; set; }
+            public bool Coalesce { get; set; }
+            public string CoalesceKey { get; set; }
+            public long Generation { get; set; }
+        }
 
         private sealed class ClientLease
         {
@@ -112,7 +136,10 @@ namespace Emby.Plugins.WatchTogether
             ILogManager logManager = null,
             Func<DateTimeOffset> clock = null,
             TimeSpan? leaseTimeout = null,
-            Action wakeEngine = null)
+            Action wakeEngine = null,
+            IMessageIssuer messageIssuer = null,
+            bool notifyOnSyncActions = true,
+            Func<string, string> notificationLanguage = null)
         {
             _rooms = rooms ?? throw new ArgumentNullException(nameof(rooms));
             _sessionManager = sessionManager ?? throw new ArgumentNullException(nameof(sessionManager));
@@ -122,6 +149,29 @@ namespace Emby.Plugins.WatchTogether
             _clock = clock ?? (() => DateTimeOffset.UtcNow);
             _leaseTimeout = leaseTimeout ?? TimeSpan.FromMilliseconds(RealtimeSyncProtocol.DefaultLeaseTimeoutMs);
             _wakeEngine = wakeEngine;
+            _messageIssuer = messageIssuer;
+            _notifyOnSyncActions = notifyOnSyncActions;
+            _notificationLanguage = notificationLanguage;
+        }
+
+        internal Task NotificationsIdle => _notifications.WhenIdle;
+
+        public void UpdateOptions(SyncEngineOptions options)
+        {
+            if (options == null)
+            {
+                return;
+            }
+
+            lock (_lock)
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _notifyOnSyncActions = options.NotifyOnSyncActions;
+            }
         }
 
         public int ActiveConnectionCount
@@ -240,6 +290,7 @@ namespace Emby.Plugins.WatchTogether
 
             List<(IWebSocketConnection Connection, WebSocketMessage<RealtimeSyncFallbackData> Message)> fallbacks = null;
             List<(IWebSocketConnection Connection, WebSocketMessage<RealtimeSyncStateData> Message)> activations = null;
+            List<PendingRealtimeNotice> notices = null;
 
             lock (_lock)
             {
@@ -284,6 +335,7 @@ namespace Emby.Plugins.WatchTogether
                             {
                                 activations = activations ?? new List<(IWebSocketConnection, WebSocketMessage<RealtimeSyncStateData>)>();
                                 activations.AddRange(released);
+                                CaptureRoomNoticesLocked(room, active, "对方已缓冲完成，继续播放", excludeUserId: null, coalesce: false, ref notices);
                             }
                         }
 
@@ -295,7 +347,7 @@ namespace Emby.Plugins.WatchTogether
                 else
                 {
                     // Opportunistically activate if both joined members now hold matching valid leases.
-                    if (TryActivateRoomLocked(room, now, out var created, out activations))
+                    if (TryActivateRoomLocked(room, now, out var created, out activations, out notices))
                     {
                         result.IsRealtimeActive = true;
                         result.ItemId = created.ItemId;
@@ -306,6 +358,7 @@ namespace Emby.Plugins.WatchTogether
 
             DispatchFallbackMessagesFireAndForget(fallbacks);
             DispatchStateMessagesFireAndForget(activations);
+            DispatchNotices(notices, now);
 
             if (result.IsRealtimeActive)
             {
@@ -392,6 +445,25 @@ namespace Emby.Plugins.WatchTogether
                         }
                     }
                 }
+
+                foreach (var pendingRoomId in _pendingSwitchItemByRoom.Keys.ToList())
+                {
+                    if (!roomLookup.ContainsKey(pendingRoomId) ||
+                        now - _pendingSwitchItemByRoom[pendingRoomId].AtUtc > PendingSwitchItemTtl)
+                    {
+                        _pendingSwitchItemByRoom.Remove(pendingRoomId);
+                    }
+                }
+
+                foreach (var genKey in _notificationGenByKey.Keys.ToList())
+                {
+                    int sep = genKey.IndexOf(':');
+                    string genRoomId = sep > 0 ? genKey.Substring(0, sep) : genKey;
+                    if (!roomLookup.ContainsKey(genRoomId))
+                    {
+                        _notificationGenByKey.Remove(genKey);
+                    }
+                }
             }
 
             DispatchFallbackMessagesFireAndForget(fallbacks);
@@ -443,6 +515,7 @@ namespace Emby.Plugins.WatchTogether
             Room room = FindUserRoom(userId);
             List<(IWebSocketConnection Connection, WebSocketMessage<RealtimeSyncFallbackData> Message)> fallbacks = null;
             List<(IWebSocketConnection Connection, WebSocketMessage<RealtimeSyncStateData> Message)> activations = null;
+            List<PendingRealtimeNotice> notices = null;
             RealtimeSyncWelcomeData welcome;
             bool shouldWake = false;
 
@@ -498,7 +571,7 @@ namespace Emby.Plugins.WatchTogether
 
                 if (room != null && !_realtimeRooms.ContainsKey(room.Id))
                 {
-                    if (TryActivateRoomLocked(room, now, out _, out activations))
+                    if (TryActivateRoomLocked(room, now, out _, out activations, out notices))
                     {
                         shouldWake = true;
                     }
@@ -524,6 +597,8 @@ namespace Emby.Plugins.WatchTogether
                     await TrySendAsync(item.Connection, item.Message).ConfigureAwait(false);
                 }
             }
+
+            DispatchNotices(notices, now);
 
             if (shouldWake)
             {
@@ -552,6 +627,7 @@ namespace Emby.Plugins.WatchTogether
             Room room = FindUserRoom(userId);
             List<(IWebSocketConnection Connection, WebSocketMessage<RealtimeSyncFallbackData> Message)> fallbacks = null;
             List<(IWebSocketConnection Connection, WebSocketMessage<RealtimeSyncStateData> Message)> activations = null;
+            List<PendingRealtimeNotice> notices = null;
             RealtimeSyncPongData pong;
             bool shouldWake = false;
 
@@ -600,7 +676,7 @@ namespace Emby.Plugins.WatchTogether
 
                     if (room != null && !_realtimeRooms.ContainsKey(room.Id))
                     {
-                        if (TryActivateRoomLocked(room, now, out _, out activations))
+                        if (TryActivateRoomLocked(room, now, out _, out activations, out notices))
                         {
                             shouldWake = true;
                         }
@@ -634,6 +710,8 @@ namespace Emby.Plugins.WatchTogether
                     await TrySendAsync(item.Connection, item.Message).ConfigureAwait(false);
                 }
             }
+
+            DispatchNotices(notices, now);
 
             if (shouldWake)
             {
@@ -675,6 +753,7 @@ namespace Emby.Plugins.WatchTogether
             Room room = FindUserRoom(userId);
             IWebSocketConnection peerConnection = null;
             RealtimeSyncStateData broadcastState = null;
+            List<PendingRealtimeNotice> notices = null;
             bool accepted = false;
             string reason = "realtime_inactive";
             long revision = 0;
@@ -751,6 +830,11 @@ namespace Emby.Plugins.WatchTogether
                         peerLease.Connection.State == WebSocketState.Open)
                     {
                         peerConnection = peerLease.Connection;
+                        string noticeText = ActionToNoticeText(action);
+                        if (!string.IsNullOrEmpty(noticeText))
+                        {
+                            CaptureNoticeLocked(room, peerLease, noticeText, coalesce: true, ref notices);
+                        }
                     }
                 }
             }
@@ -767,6 +851,11 @@ namespace Emby.Plugins.WatchTogether
                     ServerId = serverId,
                     Data = broadcastState,
                 }).ConfigureAwait(false);
+
+                if (delivered)
+                {
+                    DispatchNotices(notices, now);
+                }
 
                 _logger?.Info(
                     "WatchTogether realtime event: room={0}, rev={1}, action={2}, actor={3}, posMs={4}, paused={5}, peerDelivered={6}.",
@@ -803,6 +892,7 @@ namespace Emby.Plugins.WatchTogether
             long posMs = Math.Max(0, payload.PositionMs);
             Room room = FindUserRoom(userId);
             List<(IWebSocketConnection Connection, WebSocketMessage<RealtimeSyncStateData> Message)> broadcasts = null;
+            List<PendingRealtimeNotice> notices = null;
 
             lock (_lock)
             {
@@ -840,6 +930,7 @@ namespace Emby.Plugins.WatchTogether
                         active.LastActorUserId = userId;
                         active.AuthoritativeServerUtcMs = now.ToUnixTimeMilliseconds();
                         broadcasts = BuildRoomStateBroadcastsLocked(active, serverId, excludeConnectionId: connection.Id);
+                        CaptureRoomNoticesLocked(room, active, "正在等待另一端载入，准备好后会自动继续", excludeUserId: userId, coalesce: false, ref notices);
                     }
                     else if (newlyAdded)
                     {
@@ -855,6 +946,10 @@ namespace Emby.Plugins.WatchTogether
                     if (active.WaitingForBuffer && active.BufferingUserIds.Count == 0)
                     {
                         broadcasts = ReleaseBufferHoldLocked(active, now, serverIdOverride: serverId);
+                        if (broadcasts != null)
+                        {
+                            CaptureRoomNoticesLocked(room, active, "对方已缓冲完成，继续播放", excludeUserId: userId, coalesce: false, ref notices);
+                        }
                     }
                 }
             }
@@ -866,6 +961,8 @@ namespace Emby.Plugins.WatchTogether
                     await TrySendAsync(item.Connection, item.Message).ConfigureAwait(false);
                 }
             }
+
+            DispatchNotices(notices, now);
 
             _logger?.Info(
                 "WatchTogether realtime buffer: room={0}, user={1}, state={2}, posMs={3}, broadcasts={4}.",
@@ -919,6 +1016,7 @@ namespace Emby.Plugins.WatchTogether
             IWebSocketConnection peerConn = null;
             WebSocketMessage<RealtimeSyncSwitchItemEventData> switchMsg = null;
             List<(IWebSocketConnection Connection, WebSocketMessage<RealtimeSyncFallbackData> Message)> fallbacks = null;
+            List<PendingRealtimeNotice> notices = null;
             bool accepted = false;
             string reason = "peer_unavailable";
             long revision = 0;
@@ -976,6 +1074,8 @@ namespace Emby.Plugins.WatchTogether
                                 ServerUtcMs = now.ToUnixTimeMilliseconds(),
                             },
                         };
+                        _pendingSwitchItemByRoom[room.Id] = (targetItemId, now);
+                        CaptureNoticeLocked(room, primaryLease, "正在等待另一端载入，准备好后会自动继续", coalesce: false, ref notices);
                         accepted = true;
                         reason = "dispatched_to_peer";
                     }
@@ -1002,11 +1102,21 @@ namespace Emby.Plugins.WatchTogether
                 {
                     accepted = false;
                     reason = "peer_send_failed";
+                    lock (_lock)
+                    {
+                        _pendingSwitchItemByRoom.Remove(room.Id);
+                    }
+                    notices = null;
                 }
             }
 
             await SendServerAckAsync(connection, serverId, eventId, accepted, reason, revision, now)
                 .ConfigureAwait(false);
+
+            if (accepted)
+            {
+                DispatchNotices(notices, now);
+            }
 
             _logger?.Info(
                 "WatchTogether realtime switch_item: room={0}, actor={1}, item={2}, accepted={3}, reason={4}.",
@@ -1269,10 +1379,12 @@ namespace Emby.Plugins.WatchTogether
             Room room,
             DateTimeOffset now,
             out RealtimeRoomState created,
-            out List<(IWebSocketConnection Connection, WebSocketMessage<RealtimeSyncStateData> Message)> broadcasts)
+            out List<(IWebSocketConnection Connection, WebSocketMessage<RealtimeSyncStateData> Message)> broadcasts,
+            out List<PendingRealtimeNotice> notices)
         {
             created = null;
             broadcasts = null;
+            notices = null;
 
             if (room == null || room.JoinedParticipantUserIds.Count != 2)
             {
@@ -1305,6 +1417,17 @@ namespace Emby.Plugins.WatchTogether
             var anchorLease = string.Equals(room.PrimaryUserId, leaseB.UserId, StringComparison.OrdinalIgnoreCase)
                 ? leaseB
                 : leaseA;
+
+            bool fromSwitch = false;
+            if (_pendingSwitchItemByRoom.TryGetValue(room.Id, out var pendingSwitch))
+            {
+                _pendingSwitchItemByRoom.Remove(room.Id);
+                if (string.Equals(pendingSwitch.ItemId, anchorLease.ItemId, StringComparison.OrdinalIgnoreCase) &&
+                    now - pendingSwitch.AtUtc <= PendingSwitchItemTtl)
+                {
+                    fromSwitch = true;
+                }
+            }
 
             created = new RealtimeRoomState
             {
@@ -1342,6 +1465,10 @@ namespace Emby.Plugins.WatchTogether
                     Data = stateDto,
                 }),
             };
+
+            string activationNotice = fromSwitch ? "已跟随切换，同步完成" : "播放进度已对齐";
+            CaptureNoticeLocked(room, leaseA, activationNotice, coalesce: false, ref notices);
+            CaptureNoticeLocked(room, leaseB, activationNotice, coalesce: false, ref notices);
 
             _logger?.Info(
                 "WatchTogether realtime room activated: room={0}, item={1}, anchor={2}, posMs={3}, paused={4}.",
@@ -1923,8 +2050,237 @@ namespace Emby.Plugins.WatchTogether
             }
         }
 
+        private static string ActionToNoticeText(string action)
+        {
+            switch (action)
+            {
+                case "pause": return "对方已暂停播放";
+                case "play": return "对方已继续播放";
+                case "seek": return "对方已调整播放进度";
+                default: return null;
+            }
+        }
+
+        private void CaptureRoomNoticesLocked(
+            Room room,
+            RealtimeRoomState active,
+            string text,
+            string excludeUserId,
+            bool coalesce,
+            ref List<PendingRealtimeNotice> notices)
+        {
+            if (room == null || active == null || string.IsNullOrEmpty(text))
+            {
+                return;
+            }
+
+            foreach (var pair in active.MemberConnectionIds)
+            {
+                if (!string.IsNullOrEmpty(excludeUserId) &&
+                    string.Equals(pair.Key, excludeUserId, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (_leasesByConnId.TryGetValue(pair.Value, out var lease))
+                {
+                    CaptureNoticeLocked(room, lease, text, coalesce, ref notices);
+                }
+            }
+        }
+
+        private void CaptureNoticeLocked(
+            Room room,
+            ClientLease targetLease,
+            string text,
+            bool coalesce,
+            ref List<PendingRealtimeNotice> notices)
+        {
+            if (_messageIssuer == null || !_notifyOnSyncActions || _disposed ||
+                room == null || targetLease == null || string.IsNullOrEmpty(text))
+            {
+                return;
+            }
+
+            string coalesceKey = null;
+            long generation = 0;
+            if (coalesce)
+            {
+                coalesceKey = room.Id + ":" + targetLease.UserId;
+                _notificationGenByKey.TryGetValue(coalesceKey, out generation);
+                generation++;
+                _notificationGenByKey[coalesceKey] = generation;
+            }
+
+            notices = notices ?? new List<PendingRealtimeNotice>(2);
+            notices.Add(new PendingRealtimeNotice
+            {
+                Room = room,
+                UserId = targetLease.UserId,
+                DeviceId = targetLease.DeviceId,
+                SessionId = targetLease.SessionId,
+                ItemId = targetLease.ItemId,
+                Text = text,
+                Coalesce = coalesce,
+                CoalesceKey = coalesceKey,
+                Generation = generation,
+            });
+        }
+
+        private void DispatchNotices(List<PendingRealtimeNotice> notices, DateTimeOffset now)
+        {
+            if (notices == null || notices.Count == 0 || _messageIssuer == null)
+            {
+                return;
+            }
+
+            foreach (var notice in notices)
+            {
+                var captured = notice;
+                _notifications.TryEnqueueFresh((token, isFresh) =>
+                {
+                    if (!isFresh() || token.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    string roomId = captured.Room.Id;
+                    string userId = captured.UserId;
+                    string adminUserId = captured.Room.AdminUserId;
+                    string deviceId = captured.DeviceId;
+                    string sessionId = captured.SessionId;
+                    string itemId = captured.ItemId;
+
+                    lock (_lock)
+                    {
+                        if (_disposed || !_notifyOnSyncActions)
+                        {
+                            return;
+                        }
+
+                        if (captured.Coalesce &&
+                            (!_notificationGenByKey.TryGetValue(captured.CoalesceKey, out var latestGen) ||
+                             latestGen != captured.Generation))
+                        {
+                            return;
+                        }
+                    }
+
+                    var liveRoom = _rooms.GetRoom(roomId);
+                    if (liveRoom == null ||
+                        !liveRoom.JoinedParticipantUserIds.Contains(userId, StringComparer.OrdinalIgnoreCase))
+                    {
+                        return;
+                    }
+
+                    string currentServerId = SafeResolveServerId();
+                    if (!string.IsNullOrWhiteSpace(liveRoom.ServerId) &&
+                        !string.IsNullOrWhiteSpace(currentServerId) &&
+                        !string.Equals(liveRoom.ServerId, currentServerId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return;
+                    }
+
+                    var session = FindSessionForNotification(userId, deviceId, sessionId);
+                    if (session == null || string.IsNullOrWhiteSpace(session.Id))
+                    {
+                        return;
+                    }
+
+                    var capabilities = CapabilityProbe.Probe(session);
+                    if (!capabilities.CanDisplayMessage)
+                    {
+                        return;
+                    }
+
+                    string resolvedItemId = !string.IsNullOrEmpty(session.NowPlayingItem?.Id)
+                        ? session.NowPlayingItem.Id
+                        : (itemId ?? string.Empty);
+                    var snapshot = new SessionSnapshot(
+                        session.Id,
+                        userId,
+                        resolvedItemId,
+                        session.PlayState?.MediaSourceId ?? string.Empty,
+                        session.PlayState?.PositionTicks ?? 0,
+                        session.NowPlayingItem?.RunTimeTicks ?? 0,
+                        session.PlayState?.IsPaused ?? false,
+                        session.PlayState?.PlaybackRate ?? 1.0,
+                        stopped: false,
+                        supportsRemoteControl: session.SupportsRemoteControl,
+                        capabilities: capabilities,
+                        lastActivityDateUtc: session.LastActivityDate);
+
+                    if (!isFresh() || token.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    var language = NotificationText.LanguageFor(userId, _notificationLanguage);
+                    string header = NotificationText.Translate(NotificationHeader, userId, _ => language);
+                    string text = NotificationText.Translate(captured.Text, userId, _ => language);
+                    var sendNow = _clock();
+
+                    try
+                    {
+                        if (_messageIssuer is ICancellableMessageIssuer cancellable)
+                        {
+                            cancellable.TryIssueMessage(
+                                roomId, adminUserId, userId, snapshot, header, text,
+                                NotificationTimeoutMs, sendNow, token, out _);
+                        }
+                        else
+                        {
+                            _messageIssuer.TryIssueMessage(
+                                roomId, adminUserId, userId, snapshot, header, text,
+                                NotificationTimeoutMs, sendNow, out _);
+                        }
+                    }
+                    catch
+                    {
+                        // Advisory Toast notifications must never affect realtime sync.
+                    }
+                });
+            }
+        }
+
+        private SessionInfo FindSessionForNotification(string userId, string deviceId, string sessionId)
+        {
+            try
+            {
+                var sessions = _sessionManager.Sessions ?? Enumerable.Empty<SessionInfo>();
+                SessionInfo deviceMatch = null;
+                foreach (var session in sessions)
+                {
+                    if (session == null || !string.Equals(session.UserId, userId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(sessionId) &&
+                        string.Equals(session.Id, sessionId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return session;
+                    }
+
+                    if (deviceMatch == null &&
+                        !string.IsNullOrWhiteSpace(deviceId) &&
+                        string.Equals(session.DeviceId, deviceId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        deviceMatch = session;
+                    }
+                }
+
+                return deviceMatch;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         public void Dispose()
         {
+            _notifications.Stop();
             List<(IWebSocketConnection Connection, WebSocketMessage<RealtimeSyncFallbackData> Message)> fallbacks = null;
             var now = _clock();
             lock (_lock)
@@ -1935,6 +2291,8 @@ namespace Emby.Plugins.WatchTogether
                 }
 
                 _disposed = true;
+                _pendingSwitchItemByRoom.Clear();
+                _notificationGenByKey.Clear();
                 foreach (var roomId in _realtimeRooms.Keys.ToList())
                 {
                     var fb = DeactivateRoomLocked(roomId, "server_stopping", now);

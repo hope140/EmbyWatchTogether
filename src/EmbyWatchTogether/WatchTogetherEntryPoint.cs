@@ -88,7 +88,10 @@ namespace Emby.Plugins.WatchTogether
                         _jsonSerializer,
                         plugin.ResolveServerId,
                         logManager: _logManager,
-                        wakeEngine: () => _syncEngine?.RequestImmediatePoll());
+                        wakeEngine: () => _syncEngine?.RequestImmediatePoll(),
+                        messageIssuer: issuer,
+                        notifyOnSyncActions: options.NotifyOnSyncActions,
+                        notificationLanguage: userId => notificationLanguages?.GetLanguage(userId) ?? "zh");
 
                     syncEngine = new SyncEngine(
                         rooms,
@@ -124,7 +127,9 @@ namespace Emby.Plugins.WatchTogether
 
                     // Close the small race between taking the startup snapshot
                     // and subscribing to the plugin event.
-                    syncEngine.UpdateOptions(SyncEngineOptions.From(plugin.Configuration));
+                    var latestOptions = SyncEngineOptions.From(plugin.Configuration);
+                    syncEngine.UpdateOptions(latestOptions);
+                    realtimeSync.UpdateOptions(latestOptions);
                     plugin.ApplicationHost = _applicationHost;
                     plugin.ResolveServerId();
                     syncEngine.Start();
@@ -358,6 +363,7 @@ namespace Emby.Plugins.WatchTogether
             if (e?.Options != null)
             {
                 _syncEngine?.UpdateOptions(e.Options);
+                _realtimeSync?.UpdateOptions(e.Options);
             }
         }
 

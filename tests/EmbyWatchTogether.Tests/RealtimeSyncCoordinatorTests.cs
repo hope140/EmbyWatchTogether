@@ -663,5 +663,353 @@ namespace Emby.Plugins.WatchTogether.Tests
             Assert.Equal("ep-2", actA.Data.ItemId);
             Assert.Equal("activate", actA.Data.Action);
         }
+
+        private sealed class RecordingMessageIssuer : IMessageIssuer
+        {
+            private readonly object _gate = new object();
+            public List<(string UserId, string SessionId, string Header, string Text, int? TimeoutMs)> Messages { get; } =
+                new List<(string, string, string, string, int?)>();
+
+            public bool TryIssueMessage(
+                string roomId,
+                string controllingUserId,
+                string userId,
+                SessionSnapshot snapshot,
+                string header,
+                string text,
+                int? timeoutMs,
+                DateTimeOffset now,
+                out string error)
+            {
+                lock (_gate)
+                {
+                    Messages.Add((userId, snapshot?.SessionId, header, text, timeoutMs));
+                }
+                error = null;
+                return true;
+            }
+        }
+
+        private static Task WaitNotificationsIdleAsync(RealtimeSyncCoordinator coordinator)
+        {
+            var prop = typeof(RealtimeSyncCoordinator).GetProperty(
+                "NotificationsIdle",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            return (Task)prop.GetValue(coordinator);
+        }
+
+        private static SessionInfo CreateCapableSession(string sessionId, string userId, string deviceId, bool canDisplayMessage = true)
+        {
+            var session = new SessionInfo(null, null)
+            {
+                Id = sessionId,
+                UserId = userId,
+                DeviceId = deviceId,
+            };
+            if (canDisplayMessage)
+            {
+                session.Capabilities = new MediaBrowser.Model.Session.ClientCapabilities
+                {
+                    SupportsMediaControl = true,
+                    SupportedCommands = new[] { "Pause", "Unpause", "Seek", "DisplayMessage" },
+                };
+            }
+            else
+            {
+                session.Capabilities = new MediaBrowser.Model.Session.ClientCapabilities
+                {
+                    SupportsMediaControl = false,
+                    SupportedCommands = Array.Empty<string>(),
+                };
+            }
+            return session;
+        }
+
+        [Fact]
+        public async Task RealtimeActions_SendLocalizedToastsToTargetOnly_AndHonorSettingsToggle()
+        {
+            var now = new DateTimeOffset(2026, 12, 28, 12, 0, 0, TimeSpan.Zero);
+            var userA = Guid.NewGuid();
+            var userB = Guid.NewGuid();
+            var sockA = new FakeSocket(userA, "dev-a");
+            var sockB = new FakeSocket(userB, "dev-b");
+
+            var rooms = new RoomManager();
+            var room = rooms.CreateSelfServiceRoom("srv-1", "", "toast-test", sockA.UserId, sockB.UserId, now);
+
+            var sessionA = CreateCapableSession("sess-a", sockA.UserId, sockA.DeviceId, canDisplayMessage: true);
+            var sessionB = CreateCapableSession("sess-b", sockB.UserId, sockB.DeviceId, canDisplayMessage: true);
+            var sessionMgr = new Mock<ISessionManager>();
+            sessionMgr.SetupGet(m => m.Sessions).Returns(new[] { sessionA, sessionB });
+
+            var msgIssuer = new RecordingMessageIssuer();
+            using var coordinator = new RealtimeSyncCoordinator(
+                rooms,
+                sessionMgr.Object,
+                CreateJsonSerializer().Object,
+                () => "srv-1",
+                clock: () => now,
+                messageIssuer: msgIssuer,
+                notifyOnSyncActions: true,
+                notificationLanguage: uid => string.Equals(uid, sockB.UserId, StringComparison.OrdinalIgnoreCase) ? "en" : "zh");
+
+            // 1. Both peers Hello -> Activation sends "播放进度已对齐" / localized to BOTH
+            await coordinator.ProcessMessageAsync(new WebSocketMessageInfo
+            {
+                MessageType = RealtimeSyncProtocol.HelloMessageType,
+                Connection = sockA.Mock.Object,
+                ServerId = "srv-1",
+                Data = JsonSerializer.Serialize(new
+                {
+                    protocolVersion = 1,
+                    deviceId = sockA.DeviceId,
+                    itemId = "ep-1",
+                    positionMs = 10000,
+                    isPaused = false,
+                    capabilities = new[] { "play", "pause", "seek", "buffering", "switch_item" },
+                }),
+            });
+            await coordinator.ProcessMessageAsync(new WebSocketMessageInfo
+            {
+                MessageType = RealtimeSyncProtocol.HelloMessageType,
+                Connection = sockB.Mock.Object,
+                ServerId = "srv-1",
+                Data = JsonSerializer.Serialize(new
+                {
+                    protocolVersion = 1,
+                    deviceId = sockB.DeviceId,
+                    itemId = "ep-1",
+                    positionMs = 10000,
+                    isPaused = false,
+                    capabilities = new[] { "play", "pause", "seek", "buffering", "switch_item" },
+                }),
+            });
+            await WaitNotificationsIdleAsync(coordinator);
+
+            Assert.Equal(2, msgIssuer.Messages.Count);
+            Assert.Contains(msgIssuer.Messages, m => m.UserId == sockA.UserId && m.Header == "一起观看" && m.Text == "播放进度已对齐");
+            Assert.Contains(msgIssuer.Messages, m => m.UserId == sockB.UserId && m.Header == "Watch Together" && m.Text == "Playback positions are aligned.");
+            msgIssuer.Messages.Clear();
+
+            // 2. Ping/Pong MUST NOT emit any Toast
+            await coordinator.ProcessMessageAsync(new WebSocketMessageInfo
+            {
+                MessageType = RealtimeSyncProtocol.PingMessageType,
+                Connection = sockA.Mock.Object,
+                ServerId = "srv-1",
+                Data = JsonSerializer.Serialize(new { protocolVersion = 1, seq = 1, clientSentUtcMs = now.ToUnixTimeMilliseconds() }),
+            });
+            await WaitNotificationsIdleAsync(coordinator);
+            Assert.Empty(msgIssuer.Messages);
+
+            // 3. A pauses -> ONLY B receives English pause Toast
+            await coordinator.ProcessMessageAsync(new WebSocketMessageInfo
+            {
+                MessageType = RealtimeSyncProtocol.EventMessageType,
+                Connection = sockA.Mock.Object,
+                ServerId = "srv-1",
+                Data = JsonSerializer.Serialize(new
+                {
+                    protocolVersion = 1,
+                    eventId = "ev-pause",
+                    action = "pause",
+                    itemId = "ep-1",
+                    positionMs = 15000,
+                    isPaused = true,
+                }),
+            });
+            await WaitNotificationsIdleAsync(coordinator);
+            var pauseMsg = Assert.Single(msgIssuer.Messages);
+            Assert.Equal(sockB.UserId, pauseMsg.UserId);
+            Assert.Equal("Watch Together", pauseMsg.Header);
+            Assert.Equal("The other participant paused playback.", pauseMsg.Text);
+            msgIssuer.Messages.Clear();
+
+            // 4. B plays -> ONLY A receives Chinese play Toast
+            await coordinator.ProcessMessageAsync(new WebSocketMessageInfo
+            {
+                MessageType = RealtimeSyncProtocol.EventMessageType,
+                Connection = sockB.Mock.Object,
+                ServerId = "srv-1",
+                Data = JsonSerializer.Serialize(new
+                {
+                    protocolVersion = 1,
+                    eventId = "ev-play",
+                    action = "play",
+                    itemId = "ep-1",
+                    positionMs = 15000,
+                    isPaused = false,
+                }),
+            });
+            await WaitNotificationsIdleAsync(coordinator);
+            var playMsg = Assert.Single(msgIssuer.Messages);
+            Assert.Equal(sockA.UserId, playMsg.UserId);
+            Assert.Equal("一起观看", playMsg.Header);
+            Assert.Equal("对方已继续播放", playMsg.Text);
+            msgIssuer.Messages.Clear();
+
+            // 5. B seeks -> ONLY A receives Chinese seek Toast
+            await coordinator.ProcessMessageAsync(new WebSocketMessageInfo
+            {
+                MessageType = RealtimeSyncProtocol.EventMessageType,
+                Connection = sockB.Mock.Object,
+                ServerId = "srv-1",
+                Data = JsonSerializer.Serialize(new
+                {
+                    protocolVersion = 1,
+                    eventId = "ev-seek",
+                    action = "seek",
+                    itemId = "ep-1",
+                    positionMs = 30000,
+                    isPaused = false,
+                }),
+            });
+            await WaitNotificationsIdleAsync(coordinator);
+            var seekMsg = Assert.Single(msgIssuer.Messages);
+            Assert.Equal(sockA.UserId, seekMsg.UserId);
+            Assert.Equal("对方已调整播放进度", seekMsg.Text);
+            msgIssuer.Messages.Clear();
+
+            // 6. B buffers -> A receives waiting Toast; B ready -> A receives resume Toast
+            await coordinator.ProcessMessageAsync(new WebSocketMessageInfo
+            {
+                MessageType = RealtimeSyncProtocol.BufferMessageType,
+                Connection = sockB.Mock.Object,
+                ServerId = "srv-1",
+                Data = JsonSerializer.Serialize(new { protocolVersion = 1, state = "buffering", itemId = "ep-1", positionMs = 31000 }),
+            });
+            await WaitNotificationsIdleAsync(coordinator);
+            var bufMsg = Assert.Single(msgIssuer.Messages);
+            Assert.Equal(sockA.UserId, bufMsg.UserId);
+            Assert.Equal("正在等待另一端载入，准备好后会自动继续", bufMsg.Text);
+            msgIssuer.Messages.Clear();
+
+            await coordinator.ProcessMessageAsync(new WebSocketMessageInfo
+            {
+                MessageType = RealtimeSyncProtocol.BufferMessageType,
+                Connection = sockB.Mock.Object,
+                ServerId = "srv-1",
+                Data = JsonSerializer.Serialize(new { protocolVersion = 1, state = "ready", itemId = "ep-1", positionMs = 31000 }),
+            });
+            await WaitNotificationsIdleAsync(coordinator);
+            var resMsg = Assert.Single(msgIssuer.Messages);
+            Assert.Equal(sockA.UserId, resMsg.UserId);
+            Assert.Equal("对方已缓冲完成，继续播放", resMsg.Text);
+            msgIssuer.Messages.Clear();
+
+            // 7. Primary SwitchItem -> A receives waiting Toast; B re-Hellos -> both receive "已跟随切换，同步完成"
+            await coordinator.ProcessMessageAsync(new WebSocketMessageInfo
+            {
+                MessageType = RealtimeSyncProtocol.SwitchItemMessageType,
+                Connection = sockA.Mock.Object,
+                ServerId = "srv-1",
+                Data = JsonSerializer.Serialize(new
+                {
+                    protocolVersion = 1,
+                    eventId = "sw-1",
+                    itemId = "ep-2",
+                    startPositionMs = 0,
+                    isPaused = false,
+                }),
+            });
+            await WaitNotificationsIdleAsync(coordinator);
+            var swWait = Assert.Single(msgIssuer.Messages);
+            Assert.Equal(sockA.UserId, swWait.UserId);
+            Assert.Equal("正在等待另一端载入，准备好后会自动继续", swWait.Text);
+            msgIssuer.Messages.Clear();
+
+            await coordinator.ProcessMessageAsync(new WebSocketMessageInfo
+            {
+                MessageType = RealtimeSyncProtocol.HelloMessageType,
+                Connection = sockB.Mock.Object,
+                ServerId = "srv-1",
+                Data = JsonSerializer.Serialize(new
+                {
+                    protocolVersion = 1,
+                    deviceId = sockB.DeviceId,
+                    itemId = "ep-2",
+                    positionMs = 0,
+                    isPaused = false,
+                    capabilities = new[] { "play", "pause", "seek", "buffering", "switch_item" },
+                }),
+            });
+            await WaitNotificationsIdleAsync(coordinator);
+            Assert.Equal(2, msgIssuer.Messages.Count);
+            Assert.Contains(msgIssuer.Messages, m => m.UserId == sockA.UserId && m.Text == "已跟随切换，同步完成");
+            Assert.Contains(msgIssuer.Messages, m => m.UserId == sockB.UserId && m.Text == "Media change followed. Synchronization complete.");
+            msgIssuer.Messages.Clear();
+
+            // 8. Disabling NotifyOnSyncActions via UpdateOptions suppresses all Toasts immediately
+            coordinator.UpdateOptions(new SyncEngineOptions(0.5, true, true, notifyOnSyncActions: false));
+            await coordinator.ProcessMessageAsync(new WebSocketMessageInfo
+            {
+                MessageType = RealtimeSyncProtocol.EventMessageType,
+                Connection = sockA.Mock.Object,
+                ServerId = "srv-1",
+                Data = JsonSerializer.Serialize(new
+                {
+                    protocolVersion = 1,
+                    eventId = "ev-pause-silent",
+                    action = "pause",
+                    itemId = "ep-2",
+                    positionMs = 5000,
+                    isPaused = true,
+                }),
+            });
+            await WaitNotificationsIdleAsync(coordinator);
+            Assert.Empty(msgIssuer.Messages);
+        }
+
+        [Fact]
+        public async Task RealtimeToasts_SkipSessionWithoutDisplayMessageCapability()
+        {
+            var now = new DateTimeOffset(2026, 12, 28, 12, 0, 0, TimeSpan.Zero);
+            var userA = Guid.NewGuid();
+            var userB = Guid.NewGuid();
+            var sockA = new FakeSocket(userA, "dev-a");
+            var sockB = new FakeSocket(userB, "dev-b");
+
+            var rooms = new RoomManager();
+            var room = rooms.CreateSelfServiceRoom("srv-1", "", "toast-test", sockA.UserId, sockB.UserId, now);
+
+            var sessionA = CreateCapableSession("sess-a", sockA.UserId, sockA.DeviceId, canDisplayMessage: true);
+            var sessionB = CreateCapableSession("sess-b", sockB.UserId, sockB.DeviceId, canDisplayMessage: false);
+            var sessionMgr = new Mock<ISessionManager>();
+            sessionMgr.SetupGet(m => m.Sessions).Returns(new[] { sessionA, sessionB });
+
+            var msgIssuer = new RecordingMessageIssuer();
+            using var coordinator = new RealtimeSyncCoordinator(
+                rooms,
+                sessionMgr.Object,
+                CreateJsonSerializer().Object,
+                () => "srv-1",
+                clock: () => now,
+                messageIssuer: msgIssuer,
+                notifyOnSyncActions: true);
+
+            foreach (var sock in new[] { sockA, sockB })
+            {
+                await coordinator.ProcessMessageAsync(new WebSocketMessageInfo
+                {
+                    MessageType = RealtimeSyncProtocol.HelloMessageType,
+                    Connection = sock.Mock.Object,
+                    ServerId = "srv-1",
+                    Data = JsonSerializer.Serialize(new
+                    {
+                        protocolVersion = 1,
+                        deviceId = sock.DeviceId,
+                        itemId = "ep-1",
+                        positionMs = 0,
+                        isPaused = false,
+                        capabilities = new[] { "play", "pause", "seek" },
+                    }),
+                });
+            }
+            await WaitNotificationsIdleAsync(coordinator);
+
+            // Only A receives activation Toast; B without DisplayMessage is skipped cleanly
+            var onlyA = Assert.Single(msgIssuer.Messages);
+            Assert.Equal(sockA.UserId, onlyA.UserId);
+        }
     }
 }
