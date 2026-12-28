@@ -13,7 +13,7 @@ Watch together with another person on the same Emby Server. Create a room, open 
 | Channel | Current version | For whom |
 | --- | --- | --- |
 | Stable | [v1.8.1.0](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.0) · [notes](docs/releases/v1.8.1.0.md) | First installs and everyday use |
-| Beta | [v1.8.1.13](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.13) · [notes](docs/releases/v1.8.1.13.md) | Adds an optional native WebSocket v1 real-time sync channel (dual-peer play/pause/seek, buffering wait, primary item switch) with seamless fallback to server polling. |
+| Beta | [v1.8.1.14](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.14) · [notes](docs/releases/v1.8.1.14.md) | Adds non-blocking localized Toast notices to the WebSocket v1 real-time sync channel (alignment, pause/play/seek, buffering wait, primary item switch) using the existing notification setting. |
 
 Choose the stable release for a first install. The interface supports Simplified and Traditional Chinese, English, Japanese, Korean, Russian, French, German, Spanish, and Brazilian Portuguese. See all [release notes](docs/releases/README.md) and the [client compatibility record](docs/client-compatibility.md).
 
