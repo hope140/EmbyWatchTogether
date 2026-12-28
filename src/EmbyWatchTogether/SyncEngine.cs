@@ -266,6 +266,7 @@ namespace Emby.Plugins.WatchTogether
             }
 
             var rooms = _roomManager.ListRooms();
+            _realtimeSync?.PruneOrphanedRooms(rooms, _clock());
             if (rooms.Count == 0)
             {
                 Volatile.Write(ref _latestRoomObservation, null);
@@ -500,7 +501,7 @@ namespace Emby.Plugins.WatchTogether
             if (_realtimeSync != null)
             {
                 var realtime = _realtimeSync.ReconcileRoom(room, runtime, snapshots, now);
-                if (realtime.IsRealtimeActive)
+                if (realtime.IsRealtimeActive || realtime.AwaitingStopSnapshot)
                 {
                     runtime.CommandSnapshots = snapshots;
                     runtime.RecordDiagnosticSnapshots(snapshots, now);
@@ -604,7 +605,9 @@ namespace Emby.Plugins.WatchTogether
                 }
             }
 
-            if (TryProcessTransientSessionRecovery(
+            if (runtime.RealtimeStopUserId != null && snapshots.ContainsKey(runtime.RealtimeStopUserId))
+                runtime.RealtimeStopUserId = null;
+            if (runtime.RealtimeStopUserId == null && TryProcessTransientSessionRecovery(
                 runtime,
                 room,
                 candidates,
@@ -2679,7 +2682,8 @@ namespace Emby.Plugins.WatchTogether
                 else if (runtime.MissingSessionSinceUtc.HasValue &&
                     (!runtime.Previous.TryGetValue(userId, out var previous) ||
                      previous == null ||
-                     !HasSameIdentity(previous.SessionId, previous.ItemId, current)))
+                     !HasSameIdentity(previous.SessionId, previous.ItemId, current) ||
+                     (runtime.RealtimeStopUserId != null && previous.IsDifferentPlayback(current))))
                 {
                     // Once a stop observation has started, an online snapshot
                     // is a recovery only when it proves continuity with the

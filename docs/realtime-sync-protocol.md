@@ -32,7 +32,7 @@
 | `MessageType` | 用途 | 核心字段（JSON 对象） |
 | --- | --- | --- |
 | `WatchTogetherSyncWelcome` | 回复 `Hello`，告知当前房间与模式 | `protocolVersion: 1`, `accepted`, `reason`, `mode: "realtime"\|"waiting"\|"fallback"`, `roomId?`, `userId`, `deviceId`, `matchedSessionId?`, `isPrimary`, `peerConnected`, `peerItemId?`, `heartbeatIntervalMs`, `leaseTimeoutMs`, `state?`, `serverUtcMs` |
-| `WatchTogetherSyncPong` | 回复 `Ping`，提供服务端接收/发送时间戳与最新权威状态 | `protocolVersion: 1`, `seq`, `clientSentUtcMs`, `serverReceivedUtcMs`, `serverSentUtcMs`, `mode`, `roomId?`, `peerConnected`, `peerItemId?`, `state?` |
+| `WatchTogetherSyncPong` | 回复 `Ping`，提供服务端接收/发送时间戳与最新权威状态 | `protocolVersion: 1`, `seq`, `clientSentUtcMs`, `serverReceivedUtcMs`, `serverSentUtcMs`, `mode`, `roomId?`, `requiresHello?`, `isPrimary?`, `peerConnected`, `peerItemId?`, `state?` |
 | `WatchTogetherSyncState` | 权威房间状态广播（激活、操作或缓冲等待触发） | `protocolVersion: 1`, `roomId`, `mode: "realtime"`, `revision`, `eventId`, `action: "activate"\|"play"\|"pause"\|"seek"\|"buffer_pause"\|"buffer_resume"\|"resync"`, `actorUserId`, `itemId`, `positionMs`, `isPaused`, `playbackRate`, `waitingForBuffer`, `bufferingUserIds`, `serverUtcMs` |
 | `WatchTogetherSyncSwitchItem` | 转发主控切集请求给支持 `switch_item` 的对端 | `protocolVersion: 1`, `roomId`, `eventId`, `actorUserId`, `itemId`, `mediaSourceId?`, `startPositionMs`, `isPaused`, `serverUtcMs` |
 | `WatchTogetherSyncAck` | 服务端对发送方 `Event`/`SwitchItem` 的受理回执 | `protocolVersion: 1`, `eventId`, `accepted`, `reason`, `revision`, `serverUtcMs` |
@@ -51,8 +51,14 @@
    - 换片/切集仍由主控负责（Phase 3B/4 扩展）。
 3. **时钟换算与回声抑制**：
    - 客户端通过 `Ping/Pong` 计算 `rttMs = (tRecv - tSent) - (serverSent - serverReceived)` 与 `clockOffsetMs = ((serverReceived - tSent) + (serverSent - tRecv)) / 2`。
-   - 应用 `WatchTogetherSyncState` 时：若 `isPaused == true`，目标位置即 `positionMs`；若 `isPaused == false`，按 `positionMs + clamp(estimatedServerNowMs - serverUtcMs, 0, 5000)` 推算目标位置。
+   - 服务端生成 `Pong.State` 时，将播放位置按经过时间和权威倍速推进到快照时间，并返回同一时刻的 `serverUtcMs`。暂停或缓冲时位置保持不变。心跳不改变房间操作序号。
+   - 两端只对传输延迟做 10 秒限幅。遇到旧服务端仍返回操作时刻的锚点时，先按 `serverSentUtcMs - state.serverUtcMs` 补齐正常播放时间，再补偿传输延迟。
    - 客户端在本地执行远端 `Play/Pause/Seek` 前后必须开启回声抑制窗口，避免将刚执行的远端命令再次作为用户 `WatchTogetherSyncEvent` 回发。
+
+4. **执行确认与管理操作**
+   - 每次操作仅跟踪本次收到指令的连接。服务端核对当前房间、绑定连接、`eventId` 和 `revision`，检查 `applied`、实际暂停状态及进度误差（不超过 2 秒）。双方都确认激活后才提示对齐或切集完成。
+   - 执行失败时重发一次。服务端在轮询中检查 4 秒回执期限，首次逾期重发，重试仍失败或逾期则发送 `command_failed` 或 `ack_timeout`，交回轮询引擎。新操作取代旧操作的回执和重试。
+   - 实时房间内，管理员暂停、恢复以及管理员或成员重新同步通过同一权威时钟向两端广播，避免写入轮询引擎的待确认队列。缓冲期间保留等待状态，管理员可取消自动恢复。
 
 ## 4. 让权与安全回退顺序
 
@@ -64,7 +70,8 @@
    - **严格顺序**：
      1. 服务端递增 `revision` 作废一切在途实时指令，关闭房间 `RealtimeActive` 标志；
      2. 向仍在线的对端推送 `WatchTogetherSyncFallback(resetPlaybackRate=true)`；客户端收到后立刻丢弃本地排队的实时指令，并将播放器倍速恢复为 `1.0x`；
-     3. 插件将 `RoomRuntime` 重置回干净的 `Waiting` 状态（清空 `Previous` 与在途指令），由旧 `SyncEngine` 在下一次轮询按最新 Emby 快照接管，不复活任何迟到命令。
+     3. 插件清除在途指令并把控制权交还 `SyncEngine`。明确停播时最多等待 3 秒让 HTTP 状态跟上。若一方已消失且存活端仍与上次有效双端快照的播放身份一致，沿用原有停止确认和暂停开关。其他情况从 `Waiting` 重新选择。
+   - 对端暂时离线时，本端保持心跳。丢失租约且没有其他设备接管时，服务端通过 `Pong.requiresHello` 请求重新握手。新连接接管会撤销旧连接的租约，旧设备收到 `connection_replaced` 后停止续租。执行失败回退的两端也需重新握手。
 
 ## 5. 缓冲等待、变速追平与主控切集（Phase 3B 已纳入 v1）
 
@@ -73,5 +80,5 @@
   - `|driftMs| <= 200ms`：死区，若当前倍速非 `1.0x` 则恢复 `1.0x`；
   - `200ms < |driftMs| <= 2000ms`：平滑比例微调倍速 `clamp(1.0 - driftMs / 10000, 0.94, 1.06)` 无感追平；
   - `|driftMs| > 2000ms`：执行单次精确 Seek（带 5 秒冷却）并恢复 `1.0x`。
-  - 暂停、缓冲、回退、断连或停止播放时无条件立即恢复 `1.0x`。
+  - 暂停、缓冲或退出实时控制时恢复纠偏倍速。未参与同步的单人播放保留用户倍速。
 - **主控切集**：主控发送 `WatchTogetherSyncSwitchItem`；若对端在 `Hello` 中声明 `switch_item`，服务端直接下发目标 `itemId`/`mediaSourceId`，对端切换后重新 `Hello` 自动重激活；若对端不支持 `switch_item`，安全回退旧 `SyncEngine` Handoff。

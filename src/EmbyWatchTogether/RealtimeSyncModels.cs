@@ -161,6 +161,8 @@ namespace Emby.Plugins.WatchTogether
         public int ProtocolVersion { get; set; } = RealtimeSyncProtocol.Version;
         public long Seq { get; set; }
         public long ClientSentUtcMs { get; set; }
+        public bool RequiresHello { get; set; }
+        public bool IsPrimary { get; set; }
         public long ServerReceivedUtcMs { get; set; }
         public long ServerSentUtcMs { get; set; }
         public string Mode { get; set; }

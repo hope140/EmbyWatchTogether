@@ -664,6 +664,213 @@ namespace Emby.Plugins.WatchTogether.Tests
             Assert.Equal("activate", actA.Data.Action);
         }
 
+        private sealed class Pair : IDisposable
+        {
+            public DateTimeOffset Now = new DateTimeOffset(2026, 12, 28, 6, 0, 0, TimeSpan.Zero);
+            public readonly RoomManager Rooms = new RoomManager();
+            public readonly FakeSocket A = new FakeSocket(Guid.NewGuid(), "a");
+            public readonly FakeSocket B = new FakeSocket(Guid.NewGuid(), "b");
+            public readonly FakeSnapshotProvider Provider = new FakeSnapshotProvider();
+            public readonly RecordingIssuer Issuer = new RecordingIssuer();
+            public readonly Room Room;
+            public readonly RealtimeSyncCoordinator Sync;
+            public readonly SyncEngine Engine;
+
+            public Pair(bool pauseOther = true)
+            {
+                Room = Rooms.CreateSelfServiceRoom("srv-1", "", "test", A.UserId, B.UserId, Now);
+                var manager = new Mock<ISessionManager>();
+                manager.SetupGet(m => m.Sessions).Returns(Array.Empty<SessionInfo>());
+                Sync = new RealtimeSyncCoordinator(Rooms, manager.Object, CreateJsonSerializer().Object,
+                    () => "srv-1", clock: () => Now);
+                Engine = new SyncEngine(Rooms, Provider, Issuer, () => "srv-1", clock: () => Now,
+                    pauseOtherOnPlaybackStop: pauseOther, realtimeSync: Sync);
+            }
+
+            public Task Hello(FakeSocket socket, string item = "movie") => Send(Sync, socket, "Hello", new
+            {
+                protocolVersion = 1, deviceId = socket.DeviceId, sessionId = socket.DeviceId,
+                itemId = item, positionMs = 20000, isPaused = false, capabilities = new[] { "play", "pause", "seek", "switch_item" },
+            });
+
+            public async Task Connect()
+            {
+                await Hello(A);
+                await Hello(B);
+                await Confirm(Sync, A);
+                await Confirm(Sync, B);
+                Poll(A, B);
+            }
+
+            public void Poll(params FakeSocket[] sockets)
+            {
+                Provider.Snapshots = sockets.Select(s => MakeSnap(s.UserId, s.DeviceId, "movie", 20, false, Now)).ToList();
+                Engine.PollOnce(Now);
+            }
+
+            public async Task<RealtimeSyncPongData> Ping(FakeSocket socket)
+            {
+                await Send(Sync, socket, "Ping", new { protocolVersion = 1, itemId = "movie", positionMs = 20000 });
+                return socket.Sent.OfType<WebSocketMessage<RealtimeSyncPongData>>().Last().Data;
+            }
+
+            public void Dispose()
+            {
+                Engine.Dispose();
+                Sync.Dispose();
+            }
+        }
+
+        [Fact]
+        public async Task Heartbeats_ProjectSixtySeconds_AndFreezeWhilePausedOrBuffering()
+        {
+            using var p = new Pair();
+            await p.Connect();
+            for (int i = 1; i <= 24; i++)
+            {
+                p.Now = p.Now.AddMilliseconds(2500);
+                await p.Ping(p.A);
+                var pong = await p.Ping(p.B);
+                Assert.Equal(20000 + i * 2500, pong.State.PositionMs);
+                Assert.Equal(p.Now.ToUnixTimeMilliseconds(), pong.State.ServerUtcMs);
+                p.Poll(p.A, p.B);
+            }
+            await Send(p.Sync, p.A, "Buffer", new { protocolVersion = 1, itemId = "movie", state = "buffering", positionMs = 80000 });
+            await Confirm(p.Sync, p.B);
+            p.Now = p.Now.AddSeconds(5);
+            Assert.Equal(80000, (await p.Ping(p.B)).State.PositionMs);
+            await Send(p.Sync, p.A, "Event", new { protocolVersion = 1, itemId = "movie", action = "pause", eventId = "pause", positionMs = 81000 });
+            await Confirm(p.Sync, p.B);
+            await Send(p.Sync, p.A, "Buffer", new { protocolVersion = 1, itemId = "movie", state = "ready" });
+            p.Now = p.Now.AddSeconds(5);
+            Assert.Equal(81000, (await p.Ping(p.B)).State.PositionMs);
+            Assert.Empty(p.Issuer.Commands);
+        }
+
+        [Fact]
+        public async Task ReplacementRevokesOldDeviceAndRejectsItsSwitchAndHeartbeat()
+        {
+            using var p = new Pair();
+            await p.Connect();
+            var replacement = new FakeSocket(p.A.UserGuid, "new");
+            await p.Hello(replacement);
+            Assert.Equal(2, p.Sync.ActiveConnectionCount);
+            Assert.Equal("connection_replaced", p.A.Sent.OfType<WebSocketMessage<RealtimeSyncFallbackData>>().Single().Data.Reason);
+            var old = await p.Ping(p.A);
+            Assert.Null(old.State);
+            Assert.False(old.RequiresHello);
+            await Send(p.Sync, p.A, "SwitchItem", new { protocolVersion = 1, itemId = "new", eventId = "switch" });
+            Assert.False(p.A.Sent.OfType<WebSocketMessage<RealtimeSyncServerAckData>>().Single().Data.Accepted);
+            Assert.Empty(p.B.Sent.OfType<WebSocketMessage<RealtimeSyncSwitchItemEventData>>());
+            Assert.True((await p.Ping(replacement)).IsPrimary);
+            p.Now = p.Now.AddSeconds(16);
+            Assert.True((await p.Ping(replacement)).RequiresHello);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task NegativeOrMissingAck_RetriesOnceThenHandsOver(bool explicitFailure)
+        {
+            using var p = new Pair();
+            await p.Connect();
+            await Send(p.Sync, p.A, "Event", new { protocolVersion = 1, itemId = "movie", action = "pause", eventId = "pause", positionMs = 20000 });
+            await Send(p.Sync, p.B, "Ack", new { protocolVersion = 1, eventId = "old", revision = 2, applied = false });
+            Assert.Equal(2, p.B.Sent.OfType<WebSocketMessage<RealtimeSyncStateData>>().Count());
+            for (int i = 0; i < 2; i++)
+            {
+                if (explicitFailure) await Confirm(p.Sync, p.B, false);
+                else
+                {
+                    p.Now = p.Now.AddSeconds(5);
+                    p.Poll(p.A, p.B);
+                    if (i == 0) Assert.True(SpinWait.SpinUntil(() => p.B.Sent.Count >= 4, 3000));
+                }
+                Assert.Equal(i == 0, p.Sync.IsRoomRealtimeActive(p.Room.Id));
+            }
+            Assert.True(SpinWait.SpinUntil(() => p.B.Sent.Count >= 5, 3000));
+            Assert.Equal(3, p.B.Sent.OfType<WebSocketMessage<RealtimeSyncStateData>>().Count());
+            Assert.Equal(explicitFailure ? "command_failed" : "ack_timeout",
+                p.B.Sent.OfType<WebSocketMessage<RealtimeSyncFallbackData>>().Single().Data.Reason);
+            Assert.Null((await p.Ping(p.A)).State);
+        }
+
+        [Fact]
+        public async Task RoomControlsUseRealtimeAndLeaveLegacyQueueEmpty()
+        {
+            using var p = new Pair();
+            await p.Connect();
+            int expected = 2;
+            foreach (string action in new[] { "pause", "resume", "resync", "member" })
+            {
+                if (action == "member")
+                    Assert.Equal("accepted", p.Rooms.RequestParticipantResync(p.Room.Id, p.B.UserId, () => "srv-1", p.Now).Status);
+                else
+                    Assert.Null(p.Rooms.Action(p.Room.Id, action, null, p.Issuer, p.Now).Error);
+                expected++;
+                Assert.True(SpinWait.SpinUntil(() => p.A.Sent.Count >= expected && p.B.Sent.Count >= expected, 3000));
+                foreach (var socket in new[] { p.A, p.B })
+                {
+                    var last = socket.Sent.OfType<WebSocketMessage<RealtimeSyncStateData>>().Last().Data;
+                    Assert.Equal(action == "resume" ? "play" : action == "member" ? "resync" : action, last.Action);
+                    await Confirm(p.Sync, socket);
+                }
+                p.Poll(p.A, p.B);
+                Assert.Empty(p.Rooms.GetRuntime(p.Room.Id).Pending);
+            }
+            Assert.Empty(p.Issuer.Commands);
+        }
+
+        [Theory]
+        [InlineData(true, true, false)]
+        [InlineData(false, true, false)]
+        [InlineData(true, false, false)]
+        [InlineData(true, true, true)]
+        public async Task ExplicitStopUsesOriginalPairAndPauseSetting(bool primary, bool pause, bool replaced)
+        {
+            using var p = new Pair(pause);
+            await p.Connect();
+            var peer = primary ? p.B : p.A;
+            await Send(p.Sync, primary ? p.A : p.B, "Leave", new { protocolVersion = 1, reason = "playback_stopped" });
+            p.Poll(p.A, p.B);
+            Assert.Empty(p.Issuer.Commands);
+            p.Now = p.Now.AddSeconds(1);
+            p.Poll(peer);
+            if (replaced) peer = new FakeSocket(peer.UserGuid, "other");
+            p.Now = p.Now.AddSeconds(3);
+            p.Poll(peer);
+            if (pause && !replaced)
+                Assert.Contains(p.Issuer.Commands, c => c.UserId == peer.UserId && c.Command == RemoteCommands.Pause);
+            else
+                Assert.Empty(p.Issuer.Commands);
+        }
+
+        [Fact]
+        public async Task ClosedSocketWithMissingPlaybackAlsoConfirmsStop()
+        {
+            using var p = new Pair();
+            await p.Connect();
+            p.B.Close();
+            p.Poll(p.A);
+            Assert.Empty(p.Issuer.Commands);
+            p.Now = p.Now.AddSeconds(3);
+            p.Poll(p.A);
+            Assert.Contains(p.Issuer.Commands, c => c.UserId == p.A.UserId && c.Command == RemoteCommands.Pause);
+        }
+
+        [Fact]
+        public async Task BackgroundPrunesDeletedRoomWhileAnotherRoomExists()
+        {
+            using var p = new Pair();
+            await p.Connect();
+            p.Rooms.CreateSelfServiceRoom("srv-1", "", "other", Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("N"), p.Now);
+            Assert.True(p.Rooms.DeleteRoom(p.Room.Id));
+            p.Engine.Start();
+            Assert.True(SpinWait.SpinUntil(() => !p.Sync.IsRoomRealtimeActive(p.Room.Id), 3000));
+            Assert.True(SpinWait.SpinUntil(() => p.A.Sent.Count >= 3, 3000));
+            Assert.Equal("room_deleted", p.A.Sent.OfType<WebSocketMessage<RealtimeSyncFallbackData>>().Single().Data.Reason);
+        }
+
         private sealed class RecordingMessageIssuer : IMessageIssuer
         {
             private readonly object _gate = new object();
@@ -688,6 +895,23 @@ namespace Emby.Plugins.WatchTogether.Tests
                 error = null;
                 return true;
             }
+        }
+
+        private static Task Send(RealtimeSyncCoordinator coordinator, FakeSocket socket, string type, object data) =>
+            coordinator.ProcessMessageAsync(new WebSocketMessageInfo
+            {
+                ServerId = "srv-1", Connection = socket.Mock.Object,
+                MessageType = "WatchTogetherSync" + type, Data = JsonSerializer.Serialize(data),
+            });
+
+        private static Task Confirm(RealtimeSyncCoordinator coordinator, FakeSocket socket, bool success = true)
+        {
+            var state = socket.Sent.OfType<WebSocketMessage<RealtimeSyncStateData>>().Last().Data;
+            return Send(coordinator, socket, "Ack", new
+            {
+                protocolVersion = 1, state.EventId, state.Revision, applied = success,
+                actualPositionMs = state.PositionMs, actualPaused = state.IsPaused,
+            });
         }
 
         private static Task WaitNotificationsIdleAsync(RealtimeSyncCoordinator coordinator)
@@ -786,6 +1010,12 @@ namespace Emby.Plugins.WatchTogether.Tests
             });
             await WaitNotificationsIdleAsync(coordinator);
 
+            Assert.Empty(msgIssuer.Messages);
+            await Confirm(coordinator, sockA);
+            await WaitNotificationsIdleAsync(coordinator);
+            Assert.Empty(msgIssuer.Messages);
+            await Confirm(coordinator, sockB);
+            await WaitNotificationsIdleAsync(coordinator);
             Assert.Equal(2, msgIssuer.Messages.Count);
             Assert.Contains(msgIssuer.Messages, m => m.UserId == sockA.UserId && m.Header == "一起观看" && m.Text == "播放进度已对齐");
             Assert.Contains(msgIssuer.Messages, m => m.UserId == sockB.UserId && m.Header == "Watch Together" && m.Text == "Playback positions are aligned.");
@@ -934,6 +1164,12 @@ namespace Emby.Plugins.WatchTogether.Tests
                 }),
             });
             await WaitNotificationsIdleAsync(coordinator);
+            Assert.Empty(msgIssuer.Messages);
+            await Confirm(coordinator, sockA);
+            await WaitNotificationsIdleAsync(coordinator);
+            Assert.Empty(msgIssuer.Messages);
+            await Confirm(coordinator, sockB);
+            await WaitNotificationsIdleAsync(coordinator);
             Assert.Equal(2, msgIssuer.Messages.Count);
             Assert.Contains(msgIssuer.Messages, m => m.UserId == sockA.UserId && m.Text == "已跟随切换，同步完成");
             Assert.Contains(msgIssuer.Messages, m => m.UserId == sockB.UserId && m.Text == "Media change followed. Synchronization complete.");
@@ -1007,6 +1243,12 @@ namespace Emby.Plugins.WatchTogether.Tests
             }
             await WaitNotificationsIdleAsync(coordinator);
 
+            Assert.Empty(msgIssuer.Messages);
+            await Confirm(coordinator, sockA);
+            await WaitNotificationsIdleAsync(coordinator);
+            Assert.Empty(msgIssuer.Messages);
+            await Confirm(coordinator, sockB);
+            await WaitNotificationsIdleAsync(coordinator);
             // Only A receives activation Toast; B without DisplayMessage is skipped cleanly
             var onlyA = Assert.Single(msgIssuer.Messages);
             Assert.Equal(sockA.UserId, onlyA.UserId);

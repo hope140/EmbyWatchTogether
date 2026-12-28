@@ -19,6 +19,7 @@ namespace Emby.Plugins.WatchTogether
         public bool IsRealtimeActive { get; set; }
         public string ItemId { get; set; }
         public long Revision { get; set; }
+        internal bool AwaitingStopSnapshot { get; set; }
         public bool JustFallenBack { get; set; }
         public string FallbackReason { get; set; }
     }
@@ -32,7 +33,7 @@ namespace Emby.Plugins.WatchTogether
     /// cancels in-flight real-time state, notifies the surviving peer to reset
     /// playback rate, and hands control cleanly back to legacy SyncEngine.
     /// </summary>
-    public sealed class RealtimeSyncCoordinator : IDisposable
+    public sealed partial class RealtimeSyncCoordinator : IDisposable
     {
         private const int MaxTrackedConnections = 128;
         private const int MaxRecentEventIds = 32;
@@ -63,6 +64,8 @@ namespace Emby.Plugins.WatchTogether
             new Dictionary<string, RealtimeRoomState>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, (string ItemId, DateTimeOffset AtUtc)> _pendingSwitchItemByRoom =
             new Dictionary<string, (string, DateTimeOffset)>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, (RealtimeRoomState Active, string UserId, DateTimeOffset At, bool Explicit)> _pendingStops =
+            new Dictionary<string, (RealtimeRoomState, string, DateTimeOffset, bool)>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, long> _notificationGenByKey =
             new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         private bool _disposed;
@@ -75,6 +78,8 @@ namespace Emby.Plugins.WatchTogether
             public string SessionId { get; set; }
             public string ItemId { get; set; }
             public string Text { get; set; }
+            public Guid ConnectionId { get; set; }
+            public string EventId { get; set; }
             public bool Coalesce { get; set; }
             public string CoalesceKey { get; set; }
             public long Generation { get; set; }
@@ -96,6 +101,7 @@ namespace Emby.Plugins.WatchTogether
             public double PlaybackRate { get; set; } = 1.0;
             public HashSet<string> Capabilities { get; } =
                 new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            public bool ControlFailed { get; set; }
             public DateTimeOffset ConnectedAtUtc { get; set; }
             public DateTimeOffset LastSeenAtUtc { get; set; }
             public EventHandler<EventArgs> ClosedHandler { get; set; }
@@ -116,8 +122,10 @@ namespace Emby.Plugins.WatchTogether
             public bool IsPaused { get; set; }
             public double PlaybackRate { get; set; } = 1.0;
             public long AuthoritativeServerUtcMs { get; set; }
-            public Dictionary<string, long> LastAckRevisionByUser { get; } =
-                new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            public Dictionary<Guid, PendingDelivery> Pending { get; } = new Dictionary<Guid, PendingDelivery>();
+            public string AlignmentNotice { get; set; }
+            public IReadOnlyDictionary<string, SessionSnapshot> BoundPair { get; set; }
+            public DateTimeOffset PairObservedAt { get; set; }
             public HashSet<string> BufferingUserIds { get; } =
                 new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             public bool WaitingForBuffer { get; set; }
@@ -152,6 +160,7 @@ namespace Emby.Plugins.WatchTogether
             _messageIssuer = messageIssuer;
             _notifyOnSyncActions = notifyOnSyncActions;
             _notificationLanguage = notificationLanguage;
+            _rooms.RealtimeSync = this;
         }
 
         internal Task NotificationsIdle => _notifications.WhenIdle;
@@ -261,7 +270,7 @@ namespace Emby.Plugins.WatchTogether
             }
             else if (isAck)
             {
-                HandleClientAck(connection, userId, rawData, now);
+                await HandleClientAckAsync(connection, userId, rawData, now).ConfigureAwait(false);
             }
             else if (isLeave)
             {
@@ -292,6 +301,8 @@ namespace Emby.Plugins.WatchTogether
             List<(IWebSocketConnection Connection, WebSocketMessage<RealtimeSyncStateData> Message)> activations = null;
             List<PendingRealtimeNotice> notices = null;
 
+            RealtimeRoomState stopped = null;
+            string leavingUser = null;
             lock (_lock)
             {
                 if (_disposed)
@@ -311,7 +322,8 @@ namespace Emby.Plugins.WatchTogether
 
                 if (_realtimeRooms.TryGetValue(room.Id, out var active))
                 {
-                    string invalidReason = ValidateActiveRoomLocked(room, active, snapshots, now);
+                    string invalidReason = ValidateActiveRoomLocked(room, active, snapshots, now)
+                        ?? CheckDeadlinesLocked(active, now, ref activations);
                     if (invalidReason != null)
                     {
                         var fb = DeactivateRoomLocked(room.Id, invalidReason, now);
@@ -354,6 +366,46 @@ namespace Emby.Plugins.WatchTogether
                         result.Revision = created.Revision;
                     }
                 }
+                if (result.IsRealtimeActive && _realtimeRooms.TryGetValue(room.Id, out var current) &&
+                    snapshots?.Count == 2 && current.MemberConnectionIds.All(binding =>
+                        snapshots.TryGetValue(binding.Key, out var snap) && snap != null && snap.Online &&
+                        !snap.PlaybackInvalidated && string.Equals(snap.ItemId, current.ItemId, StringComparison.OrdinalIgnoreCase) &&
+                        _leasesByConnId.TryGetValue(binding.Value, out var lease) &&
+                        (string.IsNullOrEmpty(lease.SessionId) || string.Equals(lease.SessionId, snap.SessionId, StringComparison.OrdinalIgnoreCase))))
+                {
+                    current.BoundPair = snapshots.ToDictionary(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase);
+                    current.PairObservedAt = now;
+                }
+                if (!result.IsRealtimeActive && _pendingStops.TryGetValue(room.Id, out var stop))
+                {
+                    // Leave can beat the HTTP Stop report. Never run a barrier against
+                    // that stale pair or pause a replacement session during the gap.
+                    _pendingStops.Remove(room.Id);
+                    var prior = stop.Active;
+                    string other = room.GetOtherJoinedUserId(stop.UserId);
+                    if (runtime.RealtimeSyncActive && !runtime.SnapshotUnavailable && room.IsJoined(stop.UserId) &&
+                        other != null && prior.BoundPair != null && now - prior.PairObservedAt <= _leaseTimeout &&
+                        !_activeConnByUserId.ContainsKey(stop.UserId) &&
+                        room.PrimaryUserId == prior.PrimaryUserId && prior.BoundPair.TryGetValue(other, out var peer) &&
+                        prior.MemberConnectionIds.TryGetValue(other, out var id) &&
+                        TryGetHealthyLeaseForUserLocked(other, now, out var live) && live.ConnectionId == id &&
+                        snapshots != null && snapshots.TryGetValue(other, out var survivor) && survivor != null &&
+                        survivor.Online && !survivor.PlaybackInvalidated && !peer.IsDifferentPlayback(survivor) &&
+                        survivor.HasSameIdentity(peer.SessionId, peer.ItemId))
+                    {
+                        if (!snapshots.TryGetValue(stop.UserId, out var departed) || departed == null || !departed.Online)
+                        {
+                            stopped = prior;
+                            leavingUser = stop.UserId;
+                        }
+                        else if (stop.Explicit && now - stop.At < TimeSpan.FromSeconds(3) &&
+                            departed.HasSameIdentity(prior.BoundPair[stop.UserId].SessionId, prior.ItemId))
+                        {
+                            _pendingStops[room.Id] = stop;
+                            result.AwaitingStopSnapshot = true;
+                        }
+                    }
+                }
             }
 
             DispatchFallbackMessagesFireAndForget(fallbacks);
@@ -385,11 +437,19 @@ namespace Emby.Plugins.WatchTogether
                 return result;
             }
 
+            if (result.AwaitingStopSnapshot) return result;
             if (runtime.RealtimeSyncActive || result.JustFallenBack)
             {
                 runtime.RealtimeSyncActive = false;
                 runtime.ResetToWaiting();
                 runtime.ClearPreviousSnapshots();
+                if (stopped != null)
+                {
+                    runtime.State = RoomState.Watching;
+                    runtime.SyncItemId = stopped.ItemId;
+                    runtime.RealtimeStopUserId = leavingUser;
+                    runtime.RecordPreviousSnapshots(stopped.BoundPair, stopped.PairObservedAt);
+                }
                 runtime.Error = null;
                 runtime.RecordDiagnosticEvent(
                     "realtime_fallback",
@@ -445,6 +505,10 @@ namespace Emby.Plugins.WatchTogether
                         }
                     }
                 }
+
+                foreach (var id in _pendingStops.Keys.ToList())
+                    if (!roomLookup.ContainsKey(id) || now - _pendingStops[id].At > TimeSpan.FromSeconds(10))
+                        _pendingStops.Remove(id);
 
                 foreach (var pendingRoomId in _pendingSwitchItemByRoom.Keys.ToList())
                 {
@@ -533,7 +597,23 @@ namespace Emby.Plugins.WatchTogether
                 if (_activeConnByUserId.TryGetValue(userId, out var prevConnId) &&
                     prevConnId != connection.Id)
                 {
-                    var fb = DeactivateRoomsUsingConnectionLocked(prevConnId, "connection_replaced", now);
+                    var fb = DeactivateRoomsUsingConnectionLocked(prevConnId, "peer_replaced", now);
+                    if (_leasesByConnId.TryGetValue(prevConnId, out var replaced))
+                    {
+                        DetachLeaseLocked(replaced);
+                        fb ??= new List<(IWebSocketConnection, WebSocketMessage<RealtimeSyncFallbackData>)>();
+                        fb.Add((replaced.Connection, new WebSocketMessage<RealtimeSyncFallbackData>
+                        {
+                            ServerId = serverId,
+                            MessageId = Guid.NewGuid().ToString("N"),
+                            MessageType = RealtimeSyncProtocol.FallbackMessageType,
+                            Data = new RealtimeSyncFallbackData
+                            {
+                                RoomId = room?.Id, Reason = "connection_replaced", ResetPlaybackRate = true,
+                                ServerUtcMs = now.ToUnixTimeMilliseconds(),
+                            },
+                        }));
+                    }
                     if (fb != null)
                     {
                         fallbacks = fallbacks ?? new List<(IWebSocketConnection, WebSocketMessage<RealtimeSyncFallbackData>)>();
@@ -594,7 +674,7 @@ namespace Emby.Plugins.WatchTogether
             {
                 foreach (var item in activations)
                 {
-                    await TrySendAsync(item.Connection, item.Message).ConfigureAwait(false);
+                    await SendCurrentStateAsync(item.Connection, item.Message).ConfigureAwait(false);
                 }
             }
 
@@ -640,7 +720,9 @@ namespace Emby.Plugins.WatchTogether
 
                 PruneExpiredOrClosedLeasesLocked(now, out fallbacks);
 
-                if (_leasesByConnId.TryGetValue(connection.Id, out var lease))
+                bool registered = TryGetHealthyLeaseForUserLocked(userId, now, out var lease) &&
+                    lease.ConnectionId == connection.Id;
+                if (registered)
                 {
                     lease.LastSeenAtUtc = now;
                     if (payload != null)
@@ -683,7 +765,9 @@ namespace Emby.Plugins.WatchTogether
                     }
                 }
 
-                pong = BuildPongLocked(room, userId, payload, now);
+                pong = BuildPongLocked(registered ? room : null, userId, payload, now);
+                pong.RequiresHello = !registered && !_activeConnByUserId.ContainsKey(userId);
+                if (!registered) pong.Mode = RealtimeSyncProtocol.ModeFallback;
             }
 
             if (fallbacks != null)
@@ -707,7 +791,7 @@ namespace Emby.Plugins.WatchTogether
             {
                 foreach (var item in activations)
                 {
-                    await TrySendAsync(item.Connection, item.Message).ConfigureAwait(false);
+                    await SendCurrentStateAsync(item.Connection, item.Message).ConfigureAwait(false);
                 }
             }
 
@@ -821,6 +905,7 @@ namespace Emby.Plugins.WatchTogether
                     accepted = true;
                     reason = "ok";
                     revision = active.Revision;
+                    ExpectAcks(active, active.MemberConnectionIds.Values.Where(id => id != connection.Id), now);
                     broadcastState = SnapshotStateLocked(active);
 
                     string peerUserId = room.GetOtherJoinedUserId(userId);
@@ -844,7 +929,7 @@ namespace Emby.Plugins.WatchTogether
 
             if (accepted && broadcastState != null && peerConnection != null)
             {
-                bool delivered = await TrySendAsync(peerConnection, new WebSocketMessage<RealtimeSyncStateData>
+                bool delivered = await SendCurrentStateAsync(peerConnection, new WebSocketMessage<RealtimeSyncStateData>
                 {
                     MessageType = RealtimeSyncProtocol.StateMessageType,
                     MessageId = Guid.NewGuid().ToString("N"),
@@ -916,7 +1001,7 @@ namespace Emby.Plugins.WatchTogether
 
                 if (state == "buffering")
                 {
-                    bool newlyAdded = active.BufferingUserIds.Add(userId);
+                    active.BufferingUserIds.Add(userId);
                     if (!active.WaitingForBuffer)
                     {
                         active.ResumeAfterBuffer = !active.IsPaused;
@@ -931,13 +1016,6 @@ namespace Emby.Plugins.WatchTogether
                         active.AuthoritativeServerUtcMs = now.ToUnixTimeMilliseconds();
                         broadcasts = BuildRoomStateBroadcastsLocked(active, serverId, excludeConnectionId: connection.Id);
                         CaptureRoomNoticesLocked(room, active, "正在等待另一端载入，准备好后会自动继续", excludeUserId: userId, coalesce: false, ref notices);
-                    }
-                    else if (newlyAdded)
-                    {
-                        active.Revision++;
-                        active.LastAction = "buffer_pause";
-                        active.LastActorUserId = userId;
-                        active.AuthoritativeServerUtcMs = now.ToUnixTimeMilliseconds();
                     }
                 }
                 else
@@ -958,7 +1036,7 @@ namespace Emby.Plugins.WatchTogether
             {
                 foreach (var item in broadcasts)
                 {
-                    await TrySendAsync(item.Connection, item.Message).ConfigureAwait(false);
+                    await SendCurrentStateAsync(item.Connection, item.Message).ConfigureAwait(false);
                 }
             }
 
@@ -1023,9 +1101,13 @@ namespace Emby.Plugins.WatchTogether
 
             lock (_lock)
             {
-                if (_disposed || !_leasesByConnId.TryGetValue(connection.Id, out var primaryLease))
+                if (_disposed || !TryGetHealthyLeaseForUserLocked(userId, now, out var primaryLease) ||
+                    primaryLease.ConnectionId != connection.Id ||
+                    !_realtimeRooms.TryGetValue(room.Id, out var boundRoom) ||
+                    !boundRoom.MemberConnectionIds.TryGetValue(userId, out var boundConnection) ||
+                    boundConnection != connection.Id || ValidateActiveRoomLocked(room, boundRoom, null, now) != null)
                 {
-                    reason = "lease_not_registered";
+                    reason = "connection_not_bound";
                 }
                 else
                 {
@@ -1152,6 +1234,8 @@ namespace Emby.Plugins.WatchTogether
         private List<(IWebSocketConnection Connection, WebSocketMessage<RealtimeSyncStateData> Message)>
             BuildRoomStateBroadcastsLocked(RealtimeRoomState active, string serverId, Guid? excludeConnectionId = null)
         {
+            ExpectAcks(active, active.MemberConnectionIds.Values.Where(id => id != excludeConnectionId),
+                DateTimeOffset.FromUnixTimeMilliseconds(active.AuthoritativeServerUtcMs));
             var dto = SnapshotStateLocked(active);
             var list = new List<(IWebSocketConnection, WebSocketMessage<RealtimeSyncStateData>)>();
             foreach (var connId in active.MemberConnectionIds.Values.Distinct())
@@ -1174,54 +1258,6 @@ namespace Emby.Plugins.WatchTogether
                 }
             }
             return list;
-        }
-
-        private void HandleClientAck(
-            IWebSocketConnection connection,
-            string userId,
-            string rawData,
-            DateTimeOffset now)
-        {
-            var payload = TryDeserialize<RealtimeSyncAckPayload>(rawData);
-            if (payload == null)
-            {
-                return;
-            }
-
-            Room room = FindUserRoom(userId);
-            lock (_lock)
-            {
-                if (_disposed)
-                {
-                    return;
-                }
-
-                if (_leasesByConnId.TryGetValue(connection.Id, out var lease))
-                {
-                    lease.LastSeenAtUtc = now;
-                    lease.PositionMs = Math.Max(0, payload.ActualPositionMs);
-                    lease.IsPaused = payload.ActualPaused;
-                }
-
-                if (room != null && _realtimeRooms.TryGetValue(room.Id, out var active) &&
-                    payload.Applied && payload.Revision > 0)
-                {
-                    if (!active.LastAckRevisionByUser.TryGetValue(userId, out var prev) ||
-                        payload.Revision > prev)
-                    {
-                        active.LastAckRevisionByUser[userId] = payload.Revision;
-                    }
-                }
-            }
-
-            _logger?.Info(
-                "WatchTogether realtime peer ack: room={0}, user={1}, rev={2}, applied={3}, posMs={4}, paused={5}.",
-                ShortHash(room?.Id),
-                ShortHash(userId),
-                payload.Revision,
-                payload.Applied,
-                payload.ActualPositionMs,
-                payload.ActualPaused);
         }
 
         private async Task HandleLeaveAsync(
@@ -1348,6 +1384,7 @@ namespace Emby.Plugins.WatchTogether
                 _leasesByConnId[connection.Id] = lease;
             }
 
+            lease.ControlFailed = false;
             lease.DeviceId = deviceId;
             lease.SessionId = sessionId;
             lease.ClientTag = clientTag;
@@ -1407,7 +1444,8 @@ namespace Emby.Plugins.WatchTogether
                 return false;
             }
 
-            if (string.IsNullOrEmpty(leaseA.ItemId) ||
+            if (leaseA.ControlFailed || leaseB.ControlFailed ||
+                string.IsNullOrEmpty(leaseA.ItemId) ||
                 string.IsNullOrEmpty(leaseB.ItemId) ||
                 !string.Equals(leaseA.ItemId, leaseB.ItemId, StringComparison.OrdinalIgnoreCase))
             {
@@ -1445,6 +1483,7 @@ namespace Emby.Plugins.WatchTogether
             };
             created.MemberConnectionIds[leaseA.UserId] = leaseA.ConnectionId;
             created.MemberConnectionIds[leaseB.UserId] = leaseB.ConnectionId;
+            _pendingStops.Remove(room.Id);
             _realtimeRooms[room.Id] = created;
 
             var stateDto = SnapshotStateLocked(created);
@@ -1466,9 +1505,8 @@ namespace Emby.Plugins.WatchTogether
                 }),
             };
 
-            string activationNotice = fromSwitch ? "已跟随切换，同步完成" : "播放进度已对齐";
-            CaptureNoticeLocked(room, leaseA, activationNotice, coalesce: false, ref notices);
-            CaptureNoticeLocked(room, leaseB, activationNotice, coalesce: false, ref notices);
+            ExpectAcks(created, created.MemberConnectionIds.Values, now);
+            created.AlignmentNotice = fromSwitch ? "已跟随切换，同步完成" : "播放进度已对齐";
 
             _logger?.Info(
                 "WatchTogether realtime room activated: room={0}, item={1}, anchor={2}, posMs={3}, paused={4}.",
@@ -1541,6 +1579,11 @@ namespace Emby.Plugins.WatchTogether
             {
                 if (pair.Value.MemberConnectionIds.Values.Contains(connectionId))
                 {
+                    if ((reason == "playback_stopped" || reason == "peer_disconnected") &&
+                        _leasesByConnId.TryGetValue(connectionId, out var leaving))
+                    {
+                        _pendingStops[pair.Key] = (pair.Value, leaving.UserId, now, reason == "playback_stopped");
+                    }
                     var list = DeactivateRoomLocked(pair.Key, reason, now, excludeConnectionId: connectionId);
                     if (list != null && list.Count > 0)
                     {
@@ -1561,6 +1604,11 @@ namespace Emby.Plugins.WatchTogether
             }
 
             _realtimeRooms.Remove(roomId);
+            if (reason == "command_failed" || reason == "ack_timeout")
+            {
+                foreach (var id in active.MemberConnectionIds.Values)
+                    if (_leasesByConnId.TryGetValue(id, out var member)) member.ControlFailed = true;
+            }
             long fallbackRevision = active.Revision + 1;
             string serverId = SafeResolveServerId();
             var messages = new List<(IWebSocketConnection, WebSocketMessage<RealtimeSyncFallbackData>)>();
@@ -1664,7 +1712,7 @@ namespace Emby.Plugins.WatchTogether
                 {
                     mode = RealtimeSyncProtocol.ModeRealtime;
                     reason = "realtime_active";
-                    state = SnapshotStateLocked(active);
+                    state = SnapshotStateLocked(active, now);
                 }
                 else if (peerConnected &&
                          !string.IsNullOrEmpty(lease.ItemId) &&
@@ -1715,15 +1763,19 @@ namespace Emby.Plugins.WatchTogether
                     peerItemId = peerLease.ItemId;
                 }
 
-                if (_realtimeRooms.TryGetValue(room.Id, out var active))
+                if (_realtimeRooms.TryGetValue(room.Id, out var active) &&
+                    active.MemberConnectionIds.TryGetValue(userId, out var bound) &&
+                    _activeConnByUserId.TryGetValue(userId, out var current) && current == bound &&
+                    ValidateActiveRoomLocked(room, active, null, now) == null)
                 {
                     mode = RealtimeSyncProtocol.ModeRealtime;
-                    state = SnapshotStateLocked(active);
+                    state = SnapshotStateLocked(active, now);
                 }
             }
 
             return new RealtimeSyncPongData
             {
+                IsPrimary = room != null && string.Equals(room.PrimaryUserId, userId, StringComparison.OrdinalIgnoreCase),
                 Seq = payload?.Seq ?? 0,
                 ClientSentUtcMs = payload?.ClientSentUtcMs ?? 0,
                 ServerReceivedUtcMs = now.ToUnixTimeMilliseconds(),
@@ -1736,8 +1788,19 @@ namespace Emby.Plugins.WatchTogether
             };
         }
 
-        private static RealtimeSyncStateData SnapshotStateLocked(RealtimeRoomState active)
+        // Keep the event anchor immutable. Project position and timestamp together so
+        // clients only need to extrapolate transport latency, never the whole movie.
+        private static long PositionAt(RealtimeRoomState active, long utcMs)
         {
+            if (active.IsPaused || active.WaitingForBuffer) return active.PositionMs;
+            var delta = Math.Max(0, utcMs - active.AuthoritativeServerUtcMs) * active.PlaybackRate;
+            return delta >= long.MaxValue - active.PositionMs
+                ? long.MaxValue : active.PositionMs + (long)Math.Round(delta);
+        }
+
+        private static RealtimeSyncStateData SnapshotStateLocked(RealtimeRoomState active, DateTimeOffset? at = null)
+        {
+            long utcMs = Math.Max(active.AuthoritativeServerUtcMs, at?.ToUnixTimeMilliseconds() ?? 0);
             return new RealtimeSyncStateData
             {
                 RoomId = active.RoomId,
@@ -1747,12 +1810,12 @@ namespace Emby.Plugins.WatchTogether
                 Action = active.LastAction,
                 ActorUserId = active.LastActorUserId,
                 ItemId = active.ItemId,
-                PositionMs = active.PositionMs,
+                PositionMs = PositionAt(active, utcMs),
                 IsPaused = active.IsPaused,
                 PlaybackRate = active.PlaybackRate,
                 WaitingForBuffer = active.WaitingForBuffer,
                 BufferingUserIds = active.BufferingUserIds.Count > 0 ? active.BufferingUserIds.ToArray() : Array.Empty<string>(),
-                ServerUtcMs = active.AuthoritativeServerUtcMs,
+                ServerUtcMs = utcMs,
             };
         }
 
@@ -1893,7 +1956,7 @@ namespace Emby.Plugins.WatchTogether
             {
                 var conn = item.Connection;
                 var msg = item.Message;
-                _ = Task.Run(() => TrySendAsync(conn, msg));
+                _ = Task.Run(() => SendCurrentStateAsync(conn, msg));
             }
         }
 
@@ -2117,6 +2180,8 @@ namespace Emby.Plugins.WatchTogether
             {
                 Room = room,
                 UserId = targetLease.UserId,
+                ConnectionId = targetLease.ConnectionId,
+                EventId = _realtimeRooms.TryGetValue(room.Id, out var current) ? current.LastEventId : null,
                 DeviceId = targetLease.DeviceId,
                 SessionId = targetLease.SessionId,
                 ItemId = targetLease.ItemId,
@@ -2158,6 +2223,12 @@ namespace Emby.Plugins.WatchTogether
                             return;
                         }
 
+                        if (!_activeConnByUserId.TryGetValue(userId, out var connectionId) ||
+                            connectionId != captured.ConnectionId ||
+                            (captured.EventId != null && (!_realtimeRooms.TryGetValue(roomId, out var active) ||
+                                active.LastEventId != captured.EventId)))
+                            return;
+
                         if (captured.Coalesce &&
                             (!_notificationGenByKey.TryGetValue(captured.CoalesceKey, out var latestGen) ||
                              latestGen != captured.Generation))
@@ -2193,6 +2264,9 @@ namespace Emby.Plugins.WatchTogether
                         return;
                     }
 
+                    if (!string.IsNullOrEmpty(session.NowPlayingItem?.Id) && !string.IsNullOrEmpty(itemId) &&
+                        !string.Equals(session.NowPlayingItem.Id, itemId, StringComparison.OrdinalIgnoreCase))
+                        return;
                     string resolvedItemId = !string.IsNullOrEmpty(session.NowPlayingItem?.Id)
                         ? session.NowPlayingItem.Id
                         : (itemId ?? string.Empty);
@@ -2280,6 +2354,7 @@ namespace Emby.Plugins.WatchTogether
 
         public void Dispose()
         {
+            if (ReferenceEquals(_rooms.RealtimeSync, this)) _rooms.RealtimeSync = null;
             _notifications.Stop();
             List<(IWebSocketConnection Connection, WebSocketMessage<RealtimeSyncFallbackData> Message)> fallbacks = null;
             var now = _clock();
@@ -2291,6 +2366,7 @@ namespace Emby.Plugins.WatchTogether
                 }
 
                 _disposed = true;
+                _pendingStops.Clear();
                 _pendingSwitchItemByRoom.Clear();
                 _notificationGenByKey.Clear();
                 foreach (var roomId in _realtimeRooms.Keys.ToList())

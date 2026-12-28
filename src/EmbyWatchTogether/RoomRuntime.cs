@@ -56,6 +56,7 @@ namespace Emby.Plugins.WatchTogether
         /// WebSocket channel and legacy SyncEngine remote control is yielded.
         /// </summary>
         public bool RealtimeSyncActive { get; internal set; }
+        internal string RealtimeStopUserId { get; set; }
 
         /// <summary>
         /// Set when the session snapshot provider has been unavailable long
@@ -480,6 +481,7 @@ namespace Emby.Plugins.WatchTogether
             NotificationOperation = new object();
             if (!preservePrimaryItemTransitionCandidate) StopNotificationOperation = null;
             RetryNotificationSent = false;
+            RealtimeStopUserId = null;
             bool preserveStopIdentity = MissingSessionSinceUtc.HasValue;
             bool preserveAutoRepairHistory = Barrier?.FromAutomaticDriftRepair == true;
             State = RoomState.Waiting;

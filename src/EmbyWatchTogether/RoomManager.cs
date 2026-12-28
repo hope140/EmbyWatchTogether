@@ -68,6 +68,7 @@ namespace Emby.Plugins.WatchTogether
         private readonly Dictionary<string, object> _roomGates = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
 
         internal event Action RoomWakeRequested;
+        internal RealtimeSyncCoordinator RealtimeSync { get; set; }
 
         /// <summary>
         /// Shared registry lock used by the manager and the sync engine for
@@ -450,6 +451,7 @@ namespace Emby.Plugins.WatchTogether
             DateTimeOffset now)
         {
             ParticipantResyncResult result;
+            Action dispatch = null;
             using (var access = TryEnterRoom(roomId))
             {
                 if (access == null)
@@ -512,15 +514,28 @@ namespace Emby.Plugins.WatchTogether
                     return result;
                 }
 
+                if (RealtimeSync?.PrepareRoomAction(room, runtime, "resync", userId, now, out dispatch) == true)
+                {
+                    if (dispatch == null)
+                    {
+                        result.Status = "busy";
+                        result.Reason = ParticipantResyncBusyReason;
+                        return result;
+                    }
+                }
+                else
+                {
+                    ResetForResync(runtime);
+                    runtime.ParticipantResyncRequestedUserId = userId;
+                }
                 runtime.ParticipantResyncRequestedAtUtc = now;
-                ResetForResync(runtime);
-                runtime.ParticipantResyncRequestedUserId = userId;
                 runtime.RecordDiagnosticEvent(
                     "resync", userId, null, "accepted", null, null, now);
                 result.Status = "accepted";
                 result.State = runtime.State;
             }
 
+            dispatch?.Invoke();
             if (string.Equals(result.Status, "accepted", StringComparison.Ordinal))
             {
                 NotifyRoomWakeRequested();
@@ -664,6 +679,7 @@ namespace Emby.Plugins.WatchTogether
             }
 
             RoomActionResult result;
+            Action dispatch = null;
             bool shouldWake = false;
             using (var access = TryEnterRoom(roomId))
             {
@@ -690,7 +706,21 @@ namespace Emby.Plugins.WatchTogether
                     };
                 }
 
-                if (action == "resync")
+                if (RealtimeSync?.PrepareRoomAction(room, runtime, action, room.AdminUserId, now, out dispatch) == true)
+                {
+                    result = new RoomActionResult
+                    {
+                        RoomId = roomId,
+                        State = runtime.State,
+                        Command = command,
+                        Users = dispatch == null ? Array.Empty<string>() : room.JoinedParticipantUserIds.ToArray(),
+                        Error = dispatch == null ? RoomActionConflictError : null,
+                    };
+                    runtime.RecordDiagnosticEvent("manual_action", null, command, dispatch == null ? "busy" : "pending",
+                        null, null, now);
+                    shouldWake = true;
+                }
+                else if (action == "resync")
                 {
                     lock (_lock)
                     {
@@ -822,6 +852,7 @@ namespace Emby.Plugins.WatchTogether
                 }
             }
 
+            dispatch?.Invoke();
             if (shouldWake)
             {
                 NotifyRoomWakeRequested();
