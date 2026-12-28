@@ -15,7 +15,7 @@
 - [路线图与近期事项](roadmap.md) · [翻译贡献](translations.md)
 - [架构决策（ADR）](adr/README.md) · [维护经验](lessons-learned.md)
 - [验证与交接](validation-and-handoff.md) · [浏览器测试](../tests/ui/README.md)
-- [协作规则](../AGENTS.md) · [PR Stack](pr-stack-workflow.md) · [模型与任务 Tier](ai-model-policy.md)
+- [协作规则](../AGENTS.md) · [PR Stack](pr-stack-workflow.md) · [任务分级与执行原则](ai-model-policy.md)
 - [版本号规则](versioning.md) · [审核式发布请求](release-requests.md) · [图片来源与许可](images/README.md)
 
 私人部署记录和服务器信息不进入公开文档。
