@@ -102,6 +102,7 @@ namespace Emby.Plugins.WatchTogether
             public HashSet<string> Capabilities { get; } =
                 new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             public bool ControlFailed { get; set; }
+            public bool StartupPending { get; set; }
             public DateTimeOffset ConnectedAtUtc { get; set; }
             public DateTimeOffset LastSeenAtUtc { get; set; }
             public EventHandler<EventArgs> ClosedHandler { get; set; }
@@ -628,6 +629,7 @@ namespace Emby.Plugins.WatchTogether
                     Math.Max(0, payload.PositionMs),
                     payload.IsPaused,
                     rate,
+                    payload.StartupPending,
                     payload.Capabilities,
                     now);
 
@@ -738,6 +740,14 @@ namespace Emby.Plugins.WatchTogether
                         if (payload.PlaybackRate.HasValue && payload.PlaybackRate.Value > 0)
                         {
                             lease.PlaybackRate = payload.PlaybackRate.Value;
+                        }
+                        if (payload.StartupPending.HasValue)
+                        {
+                            lease.StartupPending = payload.StartupPending.Value;
+                            if (!lease.StartupPending)
+                            {
+                                TightenPendingAckDeadlineLocked(room, lease.ConnectionId, now);
+                            }
                         }
                         if (payload.ItemId != null)
                         {
@@ -877,6 +887,7 @@ namespace Emby.Plugins.WatchTogether
                 else
                 {
                     senderLease.LastSeenAtUtc = now;
+                    senderLease.StartupPending = false;
                     senderLease.PositionMs = positionMs;
                     senderLease.IsPaused = isPaused;
                     senderLease.PlaybackRate = rate;
@@ -1020,6 +1031,8 @@ namespace Emby.Plugins.WatchTogether
                 }
                 else
                 {
+                    lease.StartupPending = false;
+                    TightenPendingAckDeadlineLocked(room, lease.ConnectionId, now);
                     active.BufferingUserIds.Remove(userId);
                     if (active.WaitingForBuffer && active.BufferingUserIds.Count == 0)
                     {
@@ -1351,6 +1364,7 @@ namespace Emby.Plugins.WatchTogether
             long positionMs,
             bool isPaused,
             double playbackRate,
+            bool startupPending,
             string[] capabilities,
             DateTimeOffset now)
         {
@@ -1385,6 +1399,7 @@ namespace Emby.Plugins.WatchTogether
             }
 
             lease.ControlFailed = false;
+            lease.StartupPending = startupPending;
             lease.DeviceId = deviceId;
             lease.SessionId = sessionId;
             lease.ClientTag = clientTag;

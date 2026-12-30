@@ -9,6 +9,7 @@ namespace Emby.Plugins.WatchTogether
         public const int DefaultHeartbeatIntervalMs = 2500;
         public const int DefaultLeaseTimeoutMs = 15000;
         public const int MaxBufferWaitSeconds = 20;
+        public const int StartupAckWindowSeconds = 25;
 
         public const string HelloMessageType = "WatchTogetherSyncHello";
         public const string WelcomeMessageType = "WatchTogetherSyncWelcome";
@@ -39,6 +40,7 @@ namespace Emby.Plugins.WatchTogether
         public long PositionMs { get; set; }
         public bool IsPaused { get; set; }
         public double? PlaybackRate { get; set; }
+        public bool StartupPending { get; set; }
         public string[] Capabilities { get; set; }
         public long ClientSentUtcMs { get; set; }
     }
@@ -52,6 +54,7 @@ namespace Emby.Plugins.WatchTogether
         public long? PositionMs { get; set; }
         public bool? IsPaused { get; set; }
         public double? PlaybackRate { get; set; }
+        public bool? StartupPending { get; set; }
     }
 
     public sealed class RealtimeSyncEventPayload

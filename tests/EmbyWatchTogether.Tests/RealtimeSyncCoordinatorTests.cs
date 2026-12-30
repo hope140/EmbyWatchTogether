@@ -1253,5 +1253,218 @@ namespace Emby.Plugins.WatchTogether.Tests
             var onlyA = Assert.Single(msgIssuer.Messages);
             Assert.Equal(sockA.UserId, onlyA.UserId);
         }
+
+        [Fact]
+        public async Task PausedHostWithStartupPendingFollower_HoldsRealtimeBeyondStandardAckWindow_AndCompletesOnAck()
+        {
+            var now = new DateTimeOffset(2026, 12, 30, 13, 0, 0, TimeSpan.Zero);
+            var userA = Guid.NewGuid();
+            var userB = Guid.NewGuid();
+            var sockA = new FakeSocket(userA, "pc-host");
+            var sockB = new FakeSocket(userB, "pc-follower");
+
+            var rooms = new RoomManager();
+            var room = rooms.CreateSelfServiceRoom("srv-1", "", "startup-wait", sockA.UserId, sockB.UserId, now);
+
+            var sessionA = CreateCapableSession("sess-a", sockA.UserId, sockA.DeviceId, canDisplayMessage: true);
+            var sessionB = CreateCapableSession("sess-b", sockB.UserId, sockB.DeviceId, canDisplayMessage: true);
+            var sessionMgr = new Mock<ISessionManager>();
+            sessionMgr.SetupGet(m => m.Sessions).Returns(new[] { sessionA, sessionB });
+
+            var msgIssuer = new RecordingMessageIssuer();
+            using var coordinator = new RealtimeSyncCoordinator(
+                rooms,
+                sessionMgr.Object,
+                CreateJsonSerializer().Object,
+                () => "srv-1",
+                clock: () => now,
+                messageIssuer: msgIssuer,
+                notifyOnSyncActions: true);
+
+            var provider = new FakeSnapshotProvider();
+            var issuer = new RecordingIssuer();
+            using var engine = new SyncEngine(
+                rooms,
+                provider,
+                issuer,
+                () => "srv-1",
+                clock: () => now,
+                realtimeSync: coordinator);
+
+            // 1. Host enters and pauses at 120s (already past startup).
+            await Send(coordinator, sockA, "Hello", new
+            {
+                protocolVersion = 1,
+                deviceId = sockA.DeviceId,
+                sessionId = "sess-a",
+                itemId = "movie-1",
+                positionMs = 120000,
+                isPaused = true,
+                startupPending = false,
+                capabilities = new[] { "play", "pause", "seek", "buffering", "speed", "switch_item" },
+            });
+
+            // 2. Follower opens the same item with startupPending=true while loading/waiting for OSD.
+            await Send(coordinator, sockB, "Hello", new
+            {
+                protocolVersion = 1,
+                deviceId = sockB.DeviceId,
+                sessionId = "sess-b",
+                itemId = "movie-1",
+                positionMs = 0,
+                isPaused = false,
+                startupPending = true,
+                capabilities = new[] { "play", "pause", "seek", "buffering", "speed", "switch_item" },
+            });
+
+            Assert.True(coordinator.IsRoomRealtimeActive(room.Id));
+            // Host ACKs activation immediately; follower defers pause/seek until OSD opens.
+            await Confirm(coordinator, sockA);
+            Assert.Empty(msgIssuer.Messages);
+
+            // 3. Advance 12s (well beyond standard 4s + 4s ack timeout) with heartbeats keeping lease alive.
+            for (int step = 1; step <= 4; step++)
+            {
+                now = now.AddSeconds(3);
+                await Send(coordinator, sockA, "Ping", new { protocolVersion = 1, seq = step, itemId = "movie-1", positionMs = 120000, isPaused = true, startupPending = false });
+                await Send(coordinator, sockB, "Ping", new { protocolVersion = 1, seq = step, itemId = "movie-1", positionMs = 0, isPaused = false, startupPending = true });
+                provider.Snapshots = new List<SessionSnapshot>
+                {
+                    MakeSnap(sockA.UserId, "sess-a", "movie-1", 120, paused: true, now),
+                    MakeSnap(sockB.UserId, "sess-b", "movie-1", 0, paused: false, now),
+                };
+                engine.PollOnce(now);
+                Assert.True(coordinator.IsRoomRealtimeActive(room.Id));
+                Assert.Empty(issuer.Commands);
+                Assert.Empty(sockB.Sent.OfType<WebSocketMessage<RealtimeSyncFallbackData>>());
+            }
+
+            // No duplicate activation retry was sent during the startup wait window.
+            Assert.Single(sockB.Sent.OfType<WebSocketMessage<RealtimeSyncStateData>>());
+
+            // 4. Follower enters OSD, applies paused state at 120s, and ACKs -> room stays realtime and emits alignment toast.
+            await Confirm(coordinator, sockB);
+            await WaitNotificationsIdleAsync(coordinator);
+            Assert.True(coordinator.IsRoomRealtimeActive(room.Id));
+            Assert.Equal(2, msgIssuer.Messages.Count);
+            Assert.Empty(issuer.Commands);
+        }
+
+        [Fact]
+        public async Task StartupPendingFollower_KeepsExtendedWindowAcrossHostResume_AndTightensAfterReadyPing()
+        {
+            using var p = new Pair();
+            await Send(p.Sync, p.A, "Hello", new
+            {
+                protocolVersion = 1,
+                deviceId = p.A.DeviceId,
+                sessionId = p.A.DeviceId,
+                itemId = "movie",
+                positionMs = 60000,
+                isPaused = true,
+                startupPending = false,
+                capabilities = new[] { "play", "pause", "seek", "switch_item" },
+            });
+            await Send(p.Sync, p.B, "Hello", new
+            {
+                protocolVersion = 1,
+                deviceId = p.B.DeviceId,
+                sessionId = p.B.DeviceId,
+                itemId = "movie",
+                positionMs = 0,
+                isPaused = false,
+                startupPending = true,
+                capabilities = new[] { "play", "pause", "seek", "switch_item" },
+            });
+            await Confirm(p.Sync, p.A);
+
+            // Host resumes playback while follower is still starting up -> revision 2 keeps startup Ack window.
+            p.Now = p.Now.AddSeconds(2);
+            await Send(p.Sync, p.A, "Event", new
+            {
+                protocolVersion = 1,
+                eventId = "host-play-2",
+                baseRevision = 1,
+                action = "play",
+                itemId = "movie",
+                positionMs = 60000,
+                isPaused = false,
+            });
+            p.Now = p.Now.AddSeconds(6);
+            await Send(p.Sync, p.A, "Ping", new { protocolVersion = 1, seq = 1, itemId = "movie", positionMs = 66000, isPaused = false, startupPending = false });
+            await Send(p.Sync, p.B, "Ping", new { protocolVersion = 1, seq = 1, itemId = "movie", positionMs = 0, isPaused = false, startupPending = true });
+            p.Poll(p.A, p.B);
+            Assert.True(p.Sync.IsRoomRealtimeActive(p.Room.Id));
+            Assert.Equal(2, p.B.Sent.OfType<WebSocketMessage<RealtimeSyncStateData>>().Count());
+
+            // Once follower reports startupPending=false via Ping without Acking, deadline tightens back to standard 4s.
+            p.Now = p.Now.AddSeconds(1);
+            await Send(p.Sync, p.B, "Ping", new { protocolVersion = 1, seq = 2, itemId = "movie", positionMs = 67000, isPaused = false, startupPending = false });
+            p.Now = p.Now.AddSeconds(5);
+            await Send(p.Sync, p.A, "Ping", new { protocolVersion = 1, seq = 2, itemId = "movie", positionMs = 72000, isPaused = false, startupPending = false });
+            await Send(p.Sync, p.B, "Ping", new { protocolVersion = 1, seq = 3, itemId = "movie", positionMs = 72000, isPaused = false, startupPending = false });
+            p.Poll(p.A, p.B);
+            // First timeout triggers retry (3rd State message) within standard 4s after ready.
+            Assert.True(SpinWait.SpinUntil(() => p.B.Sent.OfType<WebSocketMessage<RealtimeSyncStateData>>().Count() >= 3, 3000));
+            Assert.True(p.Sync.IsRoomRealtimeActive(p.Room.Id));
+
+            // Second timeout falls back cleanly on ack_timeout.
+            p.Now = p.Now.AddSeconds(5);
+            await Send(p.Sync, p.A, "Ping", new { protocolVersion = 1, seq = 3, itemId = "movie", positionMs = 77000, isPaused = false, startupPending = false });
+            await Send(p.Sync, p.B, "Ping", new { protocolVersion = 1, seq = 4, itemId = "movie", positionMs = 77000, isPaused = false, startupPending = false });
+            p.Poll(p.A, p.B);
+            Assert.False(p.Sync.IsRoomRealtimeActive(p.Room.Id));
+            Assert.True(SpinWait.SpinUntil(() => p.B.Sent.OfType<WebSocketMessage<RealtimeSyncFallbackData>>().Any(), 3000));
+            Assert.Equal("ack_timeout", p.B.Sent.OfType<WebSocketMessage<RealtimeSyncFallbackData>>().Single().Data.Reason);
+        }
+
+        [Fact]
+        public async Task StartupPendingFollower_BoundedTimeoutStillFallsBackAfterStartupWindow()
+        {
+            using var p = new Pair();
+            await Send(p.Sync, p.A, "Hello", new
+            {
+                protocolVersion = 1,
+                deviceId = p.A.DeviceId,
+                sessionId = p.A.DeviceId,
+                itemId = "movie",
+                positionMs = 30000,
+                isPaused = true,
+                startupPending = false,
+            });
+            await Send(p.Sync, p.B, "Hello", new
+            {
+                protocolVersion = 1,
+                deviceId = p.B.DeviceId,
+                sessionId = p.B.DeviceId,
+                itemId = "movie",
+                positionMs = 0,
+                isPaused = false,
+                startupPending = true,
+            });
+            await Confirm(p.Sync, p.A);
+
+            // Keep leases alive past the 25s startup window without ever ACKing.
+            for (int i = 1; i <= 3; i++)
+            {
+                p.Now = p.Now.AddSeconds(9);
+                await Send(p.Sync, p.A, "Ping", new { protocolVersion = 1, seq = i, itemId = "movie", positionMs = 30000, isPaused = true });
+                await Send(p.Sync, p.B, "Ping", new { protocolVersion = 1, seq = i, itemId = "movie", positionMs = 0, isPaused = false, startupPending = true });
+                p.Poll(p.A, p.B);
+            }
+
+            // At 27s (>25s), first retry fires.
+            Assert.True(SpinWait.SpinUntil(() => p.B.Sent.OfType<WebSocketMessage<RealtimeSyncStateData>>().Count() >= 2, 3000));
+            Assert.True(p.Sync.IsRoomRealtimeActive(p.Room.Id));
+
+            // 5s later (retry uses standard 4s window), room falls back cleanly on ack_timeout.
+            p.Now = p.Now.AddSeconds(5);
+            await Send(p.Sync, p.A, "Ping", new { protocolVersion = 1, seq = 4, itemId = "movie", positionMs = 30000, isPaused = true });
+            await Send(p.Sync, p.B, "Ping", new { protocolVersion = 1, seq = 4, itemId = "movie", positionMs = 0, isPaused = false, startupPending = true });
+            p.Poll(p.A, p.B);
+            Assert.False(p.Sync.IsRoomRealtimeActive(p.Room.Id));
+            Assert.True(SpinWait.SpinUntil(() => p.B.Sent.OfType<WebSocketMessage<RealtimeSyncFallbackData>>().Any(), 3000));
+            Assert.Equal("ack_timeout", p.B.Sent.OfType<WebSocketMessage<RealtimeSyncFallbackData>>().Single().Data.Reason);
+        }
     }
 }

@@ -9,6 +9,8 @@ namespace Emby.Plugins.WatchTogether
     public sealed partial class RealtimeSyncCoordinator
     {
         private static readonly TimeSpan AckWindow = TimeSpan.FromSeconds(4);
+        private static readonly TimeSpan StartupAckWindow =
+            TimeSpan.FromSeconds(RealtimeSyncProtocol.StartupAckWindowSeconds);
 
         private sealed class PendingDelivery
         {
@@ -16,14 +18,34 @@ namespace Emby.Plugins.WatchTogether
             public bool Retried;
         }
 
+        private TimeSpan AckWindowForLocked(Guid connectionId) =>
+            _leasesByConnId.TryGetValue(connectionId, out var lease) && lease.StartupPending
+                ? StartupAckWindow
+                : AckWindow;
+
+        private void TightenPendingAckDeadlineLocked(Room room, Guid connectionId, DateTimeOffset now)
+        {
+            if (room == null || !_realtimeRooms.TryGetValue(room.Id, out var active) ||
+                !active.Pending.TryGetValue(connectionId, out var pending))
+            {
+                return;
+            }
+
+            var standardDeadline = now + AckWindow;
+            if (pending.Deadline > standardDeadline)
+            {
+                pending.Deadline = standardDeadline;
+            }
+        }
+
         // Only the newest authoritative state can still be applied. A new event
         // cancels retries and any completion notice belonging to the old state.
-        private static void ExpectAcks(RealtimeRoomState active, IEnumerable<Guid> targets, DateTimeOffset now)
+        private void ExpectAcks(RealtimeRoomState active, IEnumerable<Guid> targets, DateTimeOffset now)
         {
             active.Pending.Clear();
             active.AlignmentNotice = null;
             foreach (var id in targets)
-                active.Pending[id] = new PendingDelivery { Deadline = now + AckWindow };
+                active.Pending[id] = new PendingDelivery { Deadline = now + AckWindowForLocked(id) };
         }
 
         private static WebSocketMessage<RealtimeSyncStateData> StateMessage(
@@ -88,6 +110,7 @@ namespace Emby.Plugins.WatchTogether
 
                 var lease = _leasesByConnId[bound];
                 lease.LastSeenAtUtc = now;
+                lease.StartupPending = false;
                 var expected = PositionAt(active, now.ToUnixTimeMilliseconds());
                 var applied = ack.Applied && ack.ActualPaused == active.IsPaused &&
                     ack.ActualPositionMs >= 0 && Math.Abs(ack.ActualPositionMs - expected) <= 2000;

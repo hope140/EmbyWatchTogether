@@ -39,7 +39,8 @@
 ### 8. 提前暂停与主控暂停入房须绑定加载观察与恢复意图
 - **结论**：Item 出现或固定正位置不代表首帧就绪。自动 Handoff 需主控与被控各自在同一目标/会话/媒体下观察 ≥1 秒且位置推进后再暂停，Pause 须等后续快照 ACK 且保留原暂停/播放意图；主控提前恢复播放则退休旧意图，转为原 10 秒期限内无控制自然对齐观察（稳定窗口起点与相邻样本连续性分开判定）。身份失效检查必须先于目标替换与 rebind，须覆盖 Session 与 Item 同时变化。
 - **主控暂停入房**：普通从 `Waiting` 首次自动进 `Barrier` 时，若主控已暂停而被控处于播放态，同位置先观察被控进度推进（≥100ms 且满 1 秒或接近 2 秒容差，最长 5 秒兜底）再发 `Pause`；跨位置先趁播放态 `Seek` 落地并观察推进后再 `Pause`，主控保持暂停时不发 `Unpause`。主控在起播跳转确认前恢复时，先等当前跳转结束，再按最新意图推进。
-- **验证**：`HandoffPrimaryHoldTests`、`HandoffNotificationTests`、`SyncEngineTests.PausedHostStartup_*`、`StoppedPlaybackTests`。
+- **实时通道起播就绪**：Emby Theater WinUI 的 `CoreMpvPlayer` 仅在 `core-idle` 转为 `false` 时才触发 `OnPlaybackStart` → `appRouter.ShowVideoOsd()` 与原生 `started` 事件，提前 `Pause` 会令页面永久停在详情页转圈。客户端在 `Hello`/`Ping` 携带可选 `startupPending: true` 立即抢占实时房间（避免旧 `SyncEngine` 抢发 HTTP `Pause`），暂缓执行远程 `seek/pause` 至 `started`（或真实前进 ≥100ms）+ OSD 稳定后落地并回报 `Ack`；服务端为 `startupPending` 连接提供 25 秒有界首轮回执窗，收到 `Ack`/`Event`/`Buffer(ready)`/`Ping(startupPending=false)` 后收敛回 4 秒。
+- **验证**：`HandoffPrimaryHoldTests`、`HandoffNotificationTests`、`SyncEngineTests.PausedHostStartup_*`、`RealtimeSyncCoordinatorTests.*StartupPending*`、`StoppedPlaybackTests`。
 
 ## 二、房间并发、异步通道与反馈
 

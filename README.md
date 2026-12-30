@@ -11,7 +11,7 @@
 | 通道 | 下载 | 适合谁 |
 | --- | --- | --- |
 | 正式版 | [v1.8.1.0](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.0) · [说明](docs/releases/v1.8.1.0.md) | 首次安装、日常使用 |
-| 测试版 | [v1.8.1.15](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.15) · [说明](docs/releases/v1.8.1.15.md) | 实时 WebSocket v1 同步通道核心稳定性修复：权威时钟实时推进、同账号多设备隔离、指令确认与重试、管理员控制统一、退出暂停交接与删房清理。 |
+| 测试版 | [v1.8.1.16](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.16) · [说明](docs/releases/v1.8.1.16.md) | 实时 WebSocket v1 同步新增 `startupPending` 起播就绪协调（25 秒有界首帧回执窗口与就绪即收紧），配合 EmbyPCClient 修复主控暂停时被控进房卡转圈的问题。 |
 
 ## 安装
 

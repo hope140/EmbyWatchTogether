@@ -19,8 +19,8 @@
 
 | `MessageType` | 用途 | 核心字段（JSON 字符串内） |
 | --- | --- | --- |
-| `WatchTogetherSyncHello` | 声明实时能力、绑定设备/会话与当前播放状态 | `protocolVersion: 1`, `deviceId`, `sessionId?`, `clientTag`, `itemId`, `mediaSourceId?`, `playSessionId?`, `positionMs`, `isPaused`, `playbackRate?`, `capabilities: ["play","pause","seek","buffering","speed","switch_item"]`, `clientSentUtcMs` |
-| `WatchTogetherSyncPing` | 周期心跳（默认 2.5 秒）与时钟校时（RTT） | `protocolVersion: 1`, `seq`, `clientSentUtcMs`, `itemId?`, `positionMs?`, `isPaused?`, `playbackRate?` |
+| `WatchTogetherSyncHello` | 声明实时能力、绑定设备/会话与当前播放状态 | `protocolVersion: 1`, `deviceId`, `sessionId?`, `clientTag`, `itemId`, `mediaSourceId?`, `playSessionId?`, `positionMs`, `isPaused`, `playbackRate?`, `startupPending?`, `capabilities: ["play","pause","seek","buffering","speed","switch_item"]`, `clientSentUtcMs` |
+| `WatchTogetherSyncPing` | 周期心跳（默认 2.5 秒）与时钟校时（RTT） | `protocolVersion: 1`, `seq`, `clientSentUtcMs`, `itemId?`, `positionMs?`, `isPaused?`, `playbackRate?`, `startupPending?` |
 | `WatchTogetherSyncEvent` | 上报明确的用户主动操作（须做本地回声过滤） | `protocolVersion: 1`, `eventId`, `baseRevision`, `action: "play"\|"pause"\|"seek"`, `itemId`, `positionMs`, `isPaused`, `clientSentUtcMs` |
 | `WatchTogetherSyncBuffer` | 上报真实缓冲状态（如 mpv `paused-for-cache`） | `protocolVersion: 1`, `state: "buffering"\|"ready"`, `itemId`, `positionMs`, `clientSentUtcMs` |
 | `WatchTogetherSyncSwitchItem` | 主控切集通知（仅 Primary 可发） | `protocolVersion: 1`, `eventId`, `itemId`, `mediaSourceId?`, `startPositionMs`, `isPaused`, `clientSentUtcMs` |
@@ -57,7 +57,7 @@
 
 4. **执行确认与管理操作**
    - 每次操作仅跟踪本次收到指令的连接。服务端核对当前房间、绑定连接、`eventId` 和 `revision`，检查 `applied`、实际暂停状态及进度误差（不超过 2 秒）。双方都确认激活后才提示对齐或切集完成。
-   - 执行失败时重发一次。服务端在轮询中检查 4 秒回执期限，首次逾期重发，重试仍失败或逾期则发送 `command_failed` 或 `ack_timeout`，交回轮询引擎。新操作取代旧操作的回执和重试。
+   - 执行失败时重发一次。服务端在轮询中检查 4 秒回执期限（客户端在 `Hello`/`Ping` 中声明 `startupPending: true` 等待首帧与播放页切入时，首次回执期限放宽至 25 秒；收到 `Ack`、`Event`、`Buffer(ready)` 或 `Ping(startupPending: false)` 后立即收敛回 4 秒），首次逾期重发，重试仍失败或逾期则发送 `command_failed` 或 `ack_timeout`，交回轮询引擎。新操作取代旧操作的回执和重试。
    - 实时房间内，管理员暂停、恢复以及管理员或成员重新同步通过同一权威时钟向两端广播，避免写入轮询引擎的待确认队列。缓冲期间保留等待状态，管理员可取消自动恢复。
 
 ## 4. 让权与安全回退顺序
