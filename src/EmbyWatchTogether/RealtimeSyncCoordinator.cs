@@ -211,7 +211,17 @@ namespace Emby.Plugins.WatchTogether
         {
             long now = _now();
             _active.TryGetValue(room.Id, out var t);
-            if (t != null && (!t.Members.Contains(m) || input.Epoch != t.Epoch)) return;
+            if (t != null && !t.Members.Contains(m)) return;
+            if (t != null && input.Epoch != t.Epoch)
+            {
+                // The stop and the first Target can cross on the wire. Only the
+                // still-unanswered sample from this invitation can be withdrawn.
+                if (report && input.Phase == "released" && string.IsNullOrEmpty(input.Epoch) &&
+                    string.IsNullOrEmpty(m.Sample.Epoch) && m.Seq == m.Sample.Seq &&
+                    input.PlaybackId == m.Sample.PlaybackId)
+                    End(t, "released");
+                return;
+            }
             if (t == null && (!report || !string.IsNullOrEmpty(input.Epoch))) return;
             if (t != null && Expire(t, now)) return;
             m.Seq = input.Seq;

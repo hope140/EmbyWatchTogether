@@ -394,6 +394,59 @@ namespace Emby.Plugins.WatchTogether.Tests
             Assert.Equal(120000, p.B.Last.AnchorMs);
         }
 
+        [Fact]
+        public async Task PlaybackWithdrawnBeforeBindingCannotProvideAStaleAnchor()
+        {
+            using var p = new Pair();
+            await p.Register(p.A);
+            await p.Register(p.B);
+            await p.Report(p.A, 120000, true);
+            await p.Report(p.A, 0, false, phase: "released");
+            await p.Report(p.B, 0, false);
+            Assert.False(p.Sync.IsRoomRealtimeActive(p.Room.Id));
+            Assert.Equal("dormant", p.A.Last.Mode);
+            Assert.Equal("bind", p.B.Last.Mode);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task StopCrossingFirstTargetCancelsOnlyTheUnansweredPlayback(bool primary)
+        {
+            using var p = new Pair();
+            await p.Join();
+            var stopped = primary ? p.A : p.B;
+            await p.Wire(stopped, "Report", JsonSerializer.Serialize(new {
+                version = 2, roomId = p.Room.Id, inviteId = stopped.Last.InviteId, epoch = "",
+                seq = ++stopped.Seq, phase = "released", playbackId = "p-" + stopped.DeviceId
+            }));
+            Assert.False(p.Sync.IsRoomRealtimeActive(p.Room.Id));
+            Assert.Equal("released", p.A.Last.Reason);
+            Assert.False(p.A.Last.Pause);
+            Assert.False(p.B.Last.Pause);
+        }
+
+        [Theory]
+        [InlineData("other_playback")]
+        [InlineData("other_epoch")]
+        [InlineData("answered")]
+        [InlineData("acted")]
+        public async Task AStaleWithdrawalCannotCancelLivePlayback(string reason)
+        {
+            using var p = new Pair();
+            await p.Join();
+            if (reason == "answered") await p.Report(p.A, 120000, true);
+            if (reason == "acted") await p.Intent(p.A, "seek", 180000);
+            var epoch = p.A.Last.Epoch;
+            await p.Wire(p.A, "Report", JsonSerializer.Serialize(new {
+                version = 2, roomId = p.Room.Id, inviteId = p.A.Last.InviteId,
+                epoch = reason == "other_epoch" ? "old" : "", seq = ++p.A.Seq,
+                phase = "released", playbackId = reason == "other_playback" ? "changed" : "p-a"
+            }));
+            Assert.True(p.Sync.IsRoomRealtimeActive(p.Room.Id));
+            Assert.Equal(epoch, p.A.Last.Epoch);
+        }
+
         [Theory]
         [InlineData(false, 122200)]
         [InlineData(true, 120000)]
