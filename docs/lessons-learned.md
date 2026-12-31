@@ -8,7 +8,7 @@
 - `PositionObservation` 按用户保存本次播放位置首次出现的时刻。只有真实的反向位移才可能是回拖。停报后若先补报了少量进度，剩余自然位移最多保留 1 秒，后续报告还需与对端同播放状态且在 2 秒容差内才能免去额外对齐。
 - 判断漂移时要对齐采样时刻。同速的两端每 10 秒上报、错开 5 秒，原始偏差能从 −5 秒直接变成 +5 秒。一端每 0.5 秒上报、另一端每 10 秒上报时，即使实际相差 4 秒，原始位置差也可能穿过零点。单端补报追平可撤销偏差计时，普通心跳不能续期或确认。双端都每 10 秒上报、错开 2 秒时，真实领先 4 秒可能交替显示成 2 秒和 12 秒。仅在进度连续时用前后两次上报插值，并按媒体时间刻度比较阈值，避免浮点秒数相减使恰好 3 秒的偏差漏判。成员人数相同时也要核对用户集合，换人后清空两端的位置历史和纠偏计时。回归见 `SyncEngineObservationTests.cs` 和 `SyncEngineTests.cs`。
 
-- 实时心跳需要同时更新返回的位置和采样时间。只对网络延迟限幅，避免长时间无操作时反复拉回最后一个事件。验证见 `Heartbeats_ProjectSixtySeconds_AndFreezeWhilePausedOrBuffering`。
+- V2 的房间位置和锚点时刻必须配对。激活时要投影主控实际播放时间，暂停与等待期间冻结。两次独立可信的主控观测才可校准稳定时钟。验证见 `FreshAnchorAndNoForcedRollback` 和 `AuthoritativeClockOnlyFollowsTwoIndependentStablePrimarySamples`。
 
 ### 2. 命令确认与重试必须绑定会话身份
 - **结论**：Pending、Suppressed、Barrier 与 Handoff 均绑定 `SessionId + ItemId`，设备重连或身份变化时立即丢弃旧命令，不得跨会话身份确认或重试。
@@ -39,8 +39,8 @@
 ### 8. 提前暂停与主控暂停入房须绑定加载观察与恢复意图
 - **结论**：Item 出现或固定正位置不代表首帧就绪。自动 Handoff 需主控与被控各自在同一目标/会话/媒体下观察 ≥1 秒且位置推进后再暂停，Pause 须等后续快照 ACK 且保留原暂停/播放意图；主控提前恢复播放则退休旧意图，转为原 10 秒期限内无控制自然对齐观察（稳定窗口起点与相邻样本连续性分开判定）。身份失效检查必须先于目标替换与 rebind，须覆盖 Session 与 Item 同时变化。
 - **主控暂停入房**：普通从 `Waiting` 首次自动进 `Barrier` 时，若主控已暂停而被控处于播放态，同位置先观察被控进度推进（≥100ms 且满 1 秒或接近 2 秒容差，最长 5 秒兜底）再发 `Pause`；跨位置先趁播放态 `Seek` 落地并观察推进后再 `Pause`，主控保持暂停时不发 `Unpause`。主控在起播跳转确认前恢复时，先等当前跳转结束，再按最新意图推进。
-- **实时通道起播就绪**：Emby Theater WinUI 的 `CoreMpvPlayer` 仅在 `core-idle` 转为 `false` 时才触发 `OnPlaybackStart` → `appRouter.ShowVideoOsd()` 与原生 `started` 事件，提前 `Pause` 会令页面永久停在详情页转圈。客户端在 `Hello`/`Ping` 携带可选 `startupPending: true` 立即抢占实时房间（避免旧 `SyncEngine` 抢发 HTTP `Pause`），暂缓执行远程 `seek/pause` 至 `started`（或真实前进 ≥100ms）+ OSD 稳定后落地并回报 `Ack`；服务端为 `startupPending` 连接提供 25 秒有界首轮回执窗，收到 `Ack`/`Event`/`Buffer(ready)`/`Ping(startupPending=false)` 后收敛回 4 秒。
-- **验证**：`HandoffPrimaryHoldTests`、`HandoffNotificationTests`、`SyncEngineTests.PausedHostStartup_*`、`RealtimeSyncCoordinatorTests.*StartupPending*`、`StoppedPlaybackTests`。
+- **起播就绪与首次对齐分别确认。** JS 的播放开始不能证明视频页已经就绪。使用当前播放实例的原生事件或连续推进证据。只有已确认的媒体才能阻塞房间时钟，缓冲位置不能作为新锚点。被控端只在主动请求重新同步且身份唯一时才可首次跨片加载。
+- **验证**见 `SlowSeekAndReplacementDoNotPublishZero`、`DifferentMediaRequiresExplicitFollowerResync` 及 [三端联测](../tests/realtime/README.md)。原轮询路径的历史回归仅作为测试参考。
 
 ## 二、房间并发、异步通道与反馈
 

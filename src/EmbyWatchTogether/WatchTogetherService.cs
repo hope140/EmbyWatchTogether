@@ -175,11 +175,11 @@ namespace Emby.Plugins.WatchTogether
                 var statusReason = GetStatusReason(plugin, r, runtime, state, error);
                 return new
                 {
-                    Playback = cards ? CardPlayback(r, runtime, statusReason) : null,
+                    Playback = cards ? CardPlayback(r, runtime, statusReason, plugin.RealtimeSync?.Describe(r.Id)) : null,
                     RoomId = r.Id,
                     Name = r.Name,
                     State = state.ToString(),
-                    SyncMode = runtime.RealtimeSyncActive ? RealtimeSyncProtocol.ModeRealtime : "server_poll",
+                    SyncMode = runtime.RealtimeSyncActive ? RealtimeSyncProtocol.ModeRealtime : "idle",
                     Error = ToPublicError(error),
                     StatusReason = statusReason,
                     PrimaryUserId = r.PrimaryUserId,
@@ -196,8 +196,11 @@ namespace Emby.Plugins.WatchTogether
             }).Where(x => x != null).ToList();
         }
 
-        private static object CardPlayback(Room room, RoomRuntime runtime, string reason)
+        private static object CardPlayback(Room room, RoomRuntime runtime, string reason, RealtimeSummary realtime)
         {
+            if (realtime != null && runtime.SyncItemId != null)
+                return new { ItemId = runtime.SyncItemId, PrimaryPaused = realtime.Intent == "pause" || realtime.Hold != "",
+                    OtherPaused = realtime.Intent == "pause" || realtime.Hold != "", Percent = (int?)null, ValidForMs = 2500 };
             if (reason != "watching" && reason != "aligning") return null;
             var pair = runtime.CommandSnapshots;
             if (pair == null || pair.Count != 2 || room.JoinedParticipantUserIds.Count != 2 ||
@@ -459,10 +462,12 @@ namespace Emby.Plugins.WatchTogether
                 RoomId = room.Id,
                 Name = room.Name,
                 State = state.ToString(),
-                SyncMode = runtime.RealtimeSyncActive ? RealtimeSyncProtocol.ModeRealtime : "server_poll",
+                SyncMode = runtime.RealtimeSyncActive ? RealtimeSyncProtocol.ModeRealtime : "idle",
                 Error = ToPublicError(error),
                 StatusReason = GetStatusReason(plugin, room, runtime, state, error),
-                Eligible = RoomEligibility.IsPairEligible(snapshots),
+                Realtime = plugin.RealtimeSync?.Describe(room.Id),
+                LastSyncExit = runtime.LastSyncExit,
+                Eligible = runtime.RealtimeSyncActive || RoomEligibility.IsPairEligible(snapshots),
                 SyncItemId = runtime.SyncItemId,
                 PrimaryUserId = room.PrimaryUserId,
                 ParticipantUserIds = room.ParticipantUserIds,
@@ -541,7 +546,7 @@ namespace Emby.Plugins.WatchTogether
                     : BuildSnapshots(plugin, room, access.Runtime);
                 var state = access.Runtime.State;
                 var error = access.Runtime.Error;
-                return SyncDiagnostics.Build(
+                var details = SyncDiagnostics.Build(
                     room,
                     access.Runtime,
                     serverId,
@@ -549,6 +554,9 @@ namespace Emby.Plugins.WatchTogether
                     GetStatusReason(plugin, room, access.Runtime, state, error),
                     now,
                     snapshots);
+                details.Realtime = plugin.RealtimeSync?.Describe(room.Id);
+                details.LastSyncExit = access.Runtime.LastSyncExit;
+                return details;
             }
         }
 
@@ -615,7 +623,7 @@ namespace Emby.Plugins.WatchTogether
             int pauseFailed = 0;
             string pauseError = null;
 
-            if (transition.Changed && activeBeforeLeave && sameServer)
+            if (plugin.RealtimeSync == null && transition.Changed && activeBeforeLeave && sameServer)
             {
                 using (var access = plugin.Rooms.TryEnterRoom(request.Id))
                 {

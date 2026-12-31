@@ -287,9 +287,10 @@ namespace Emby.Plugins.WatchTogether
                     _rooms.Remove(roomId);
                     _runtimes.Remove(roomId);
                     _roomGates.Remove(roomId);
-                    return true;
                 }
             }
+            NotifyRoomWakeRequested();
+            return true;
         }
 
         public Room GetRoom(string roomId)
@@ -624,7 +625,7 @@ namespace Emby.Plugins.WatchTogether
                 }
             }
 
-            if (result.Changed && joined)
+            if (result.Changed)
             {
                 NotifyRoomWakeRequested();
             }
@@ -706,7 +707,7 @@ namespace Emby.Plugins.WatchTogether
                     };
                 }
 
-                if (RealtimeSync?.PrepareRoomAction(room, runtime, action, room.AdminUserId, now, out dispatch) == true)
+                if (RealtimeSync?.PrepareRoomAction(room, runtime, action, null, now, out dispatch) == true)
                 {
                     result = new RoomActionResult
                     {

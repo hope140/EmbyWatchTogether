@@ -51,7 +51,7 @@ Watch Together 的 `Barrier` 已负责双方位于同一 Item 后的 Pause → S
 - [SessionBridge.cs](../../src/EmbyWatchTogether/SessionBridge.cs)
 - [ICommandIssuer.cs](../../src/EmbyWatchTogether/ICommandIssuer.cs)
 - [RoomState.cs](../../src/EmbyWatchTogether/RoomState.cs)
-- [SyncEngine.cs](../../src/EmbyWatchTogether/SyncEngine.cs)
+- [SyncEngine.cs](../../tests/EmbyWatchTogether.Tests/PollingReference/SyncEngine.cs)
 - [SyncEngineTests.cs](../../tests/EmbyWatchTogether.Tests/SyncEngineTests.cs)
 - [HandoffPrimaryHoldTests.cs](../../tests/EmbyWatchTogether.Tests/HandoffPrimaryHoldTests.cs)
 - [SyncDiagnosticsTests.cs](../../tests/EmbyWatchTogether.Tests/SyncDiagnosticsTests.cs)

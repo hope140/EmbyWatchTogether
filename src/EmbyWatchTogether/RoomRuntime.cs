@@ -52,10 +52,10 @@ namespace Emby.Plugins.WatchTogether
         public RoomState State { get; set; } = RoomState.Waiting;
 
         /// <summary>
-        /// True while the room is actively coordinated over the v1 real-time
-        /// WebSocket channel and legacy SyncEngine remote control is yielded.
+        /// Read-only projection for room summaries. Decisions live in the V2 coordinator.
         /// </summary>
         public bool RealtimeSyncActive { get; internal set; }
+        internal string LastSyncExit { get; set; }
         internal string RealtimeStopUserId { get; set; }
 
         /// <summary>

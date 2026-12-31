@@ -11,6 +11,7 @@
 | [ADR-003](003-playback-stability.md) | Playback Stability 的恢复与漂移策略 | accepted |
 | [ADR-004](004-reviewed-release-requests.md) | 通过审核的 PR 请求驱动云端签名发布 | accepted |
 | [ADR-005](005-sync-notification-dispatch.md) | 将同步提示移出播放控制线程 | accepted |
+| [ADR-006](006-realtime-target.md) | 三端按房间最新播放目标执行 | accepted |
 
 ## 何时创建
 

@@ -95,7 +95,6 @@ namespace Emby.Plugins.WatchTogether
             new List<CancellationTokenSource>();
 
         private readonly Func<string, string> _notificationLanguage;
-        private readonly RealtimeSyncCoordinator _realtimeSync;
 
         public SyncEngine(
             RoomManager roomManager,
@@ -109,8 +108,7 @@ namespace Emby.Plugins.WatchTogether
             IMessageIssuer messageIssuer = null,
             ILogManager logManager = null,
             bool notifyOnSyncActions = true,
-            Func<string, string> notificationLanguage = null,
-            RealtimeSyncCoordinator realtimeSync = null)
+            Func<string, string> notificationLanguage = null)
         {
             _stopToken = _cts.Token;
             _roomManager = roomManager ?? throw new ArgumentNullException(nameof(roomManager));
@@ -118,7 +116,6 @@ namespace Emby.Plugins.WatchTogether
             _issuer = issuer;
             _messageIssuer = messageIssuer;
             _notificationLanguage = notificationLanguage;
-            _realtimeSync = realtimeSync;
             try
             {
                 _logger = logManager?.GetLogger("WatchTogether.SyncEngine");
@@ -238,7 +235,6 @@ namespace Emby.Plugins.WatchTogether
             var results = new List<RoomPollResult>();
             if (_stopRequested) return results;
             var rooms = _roomManager.ListRooms();
-            _realtimeSync?.PruneOrphanedRooms(rooms, now);
             if (rooms.Count == 0) return results;
             var observation = ObserveRooms(rooms, now, _clock());
             foreach (var room in rooms.OrderBy(room => string.Equals(
@@ -255,7 +251,6 @@ namespace Emby.Plugins.WatchTogether
         {
             if (_roomManager.RoomCount == 0)
             {
-                _realtimeSync?.PruneOrphanedRooms(Array.Empty<Room>(), _clock());
                 Volatile.Write(ref _latestRoomObservation, null);
                 lock (_roomDispatchLock)
                 {
@@ -266,7 +261,6 @@ namespace Emby.Plugins.WatchTogether
             }
 
             var rooms = _roomManager.ListRooms();
-            _realtimeSync?.PruneOrphanedRooms(rooms, _clock());
             if (rooms.Count == 0)
             {
                 Volatile.Write(ref _latestRoomObservation, null);
@@ -498,16 +492,6 @@ namespace Emby.Plugins.WatchTogether
                 runtime.State == RoomState.Watching ||
                 runtime.State == RoomState.Handoff);
             var snapshots = selection.Selected;
-            if (_realtimeSync != null)
-            {
-                var realtime = _realtimeSync.ReconcileRoom(room, runtime, snapshots, now);
-                if (realtime.IsRealtimeActive || realtime.AwaitingStopSnapshot)
-                {
-                    runtime.CommandSnapshots = snapshots;
-                    runtime.RecordDiagnosticSnapshots(snapshots, now);
-                    return Result(room, runtime, eligible: true);
-                }
-            }
             if (snapshots.Values.Any(snapshot => snapshot?.PlaybackSuperseded == true))
             {
                 // Pair decisions need both current playbacks. Manual commands

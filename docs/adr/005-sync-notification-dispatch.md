@@ -25,7 +25,7 @@
 
 ## 验证依据
 
-- [同步引擎](../../src/EmbyWatchTogether/SyncEngine.cs)
+- [同步引擎](../../tests/EmbyWatchTogether.Tests/PollingReference/SyncEngine.cs)
 - [提示队列](../../src/EmbyWatchTogether/SyncNotificationDispatcher.cs)
 - [有界发送器](../../src/EmbyWatchTogether/SessionBridgeCommandIssuer.cs)
 - [同步性能回归](../../tests/EmbyWatchTogether.Tests/SyncEnginePerformanceTests.cs)

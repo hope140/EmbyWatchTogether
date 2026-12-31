@@ -5,7 +5,7 @@ using MediaBrowser.Model.Logging;
 namespace Emby.Plugins.WatchTogether
 {
     /// <summary>
-    /// Emby auto-discovered WebSocket listener for Watch Together v1 real-time
+    /// Emby auto-discovered WebSocket listener for Watch Together V2 real-time
     /// sync messages. Emby constructs IWebSocketListener instances before
     /// IServerEntryPoint.Run(), so this listener delegates lazily to
     /// Plugin.Instance?.RealtimeSync once startup completes.

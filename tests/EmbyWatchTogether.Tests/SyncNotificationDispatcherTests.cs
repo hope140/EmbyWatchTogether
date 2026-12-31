@@ -198,20 +198,16 @@ namespace Emby.Plugins.WatchTogether.Tests
 
         internal sealed class QueueProbe : IDisposable
         {
-            private readonly object _queue;
-            private readonly Type _type;
+            private readonly SyncNotificationDispatcher _queue;
+            private readonly Type _type = typeof(SyncNotificationDispatcher);
             internal QueueProbe(Func<double> monotonic = null)
             {
-                _type = typeof(SyncEngine).Assembly.GetType("Emby.Plugins.WatchTogether.SyncNotificationDispatcher");
-                _queue = Activator.CreateInstance(_type, BindingFlags.Instance | BindingFlags.NonPublic,
-                    null, new object[] { monotonic }, null);
+                _queue = new SyncNotificationDispatcher(monotonic);
             }
             internal bool Enqueue(Action<CancellationToken> send) =>
-                (bool)_type.GetMethod("TryEnqueue", BindingFlags.Instance | BindingFlags.NonPublic)
-                    .Invoke(_queue, new object[] { send });
+                _queue.TryEnqueue(send);
             internal bool EnqueueFresh(Action<CancellationToken, Func<bool>> send, double delay) =>
-                (bool)_type.GetMethod("TryEnqueueFresh", BindingFlags.Instance | BindingFlags.NonPublic)
-                    .Invoke(_queue, new object[] { send, delay });
+                _queue.TryEnqueueFresh(send, delay);
             internal Task DrainReady()
             {
                 var signal = Signal();
@@ -232,9 +228,8 @@ namespace Emby.Plugins.WatchTogether.Tests
                 }, TimeSpan.FromSeconds(5)), "Deferred worker did not yield to its timer");
                 return timer;
             }
-            internal Task Idle => (Task)_type.GetProperty("WhenIdle", BindingFlags.Instance | BindingFlags.NonPublic)
-                .GetValue(_queue);
-            internal void Stop() => _type.GetMethod("Stop", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(_queue, null);
+            internal Task Idle => _queue.WhenIdle;
+            internal void Stop() => _queue.Stop();
             public void Dispose() => Stop();
         }
     }

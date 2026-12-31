@@ -14,5 +14,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\EmbyWatchTogether\EmbyWatchTogether.csproj" />
+    <None Include="..\..\docs\protocol\v2.json" Link="v2.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

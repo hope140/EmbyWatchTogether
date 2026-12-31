@@ -12,7 +12,7 @@ namespace Emby.Plugins.WatchTogether
 {
     /// <summary>
     /// Server entry point: resolves the server id, builds the room manager,
-    /// session bridge and sync engine, then starts background coordination.
+    /// session bridge and V2 room coordinator.
     /// </summary>
     public sealed class WatchTogetherEntryPoint : IServerEntryPoint
     {
@@ -29,7 +29,6 @@ namespace Emby.Plugins.WatchTogether
         private SessionBridge _bridge;
         private ICommandIssuer _issuer;
         private RealtimeSyncCoordinator _realtimeSync;
-        private SyncEngine _syncEngine;
         private bool _disposed;
 
         public WatchTogetherEntryPoint(
@@ -48,7 +47,7 @@ namespace Emby.Plugins.WatchTogether
         {
             lock (_lifecycleLock)
             {
-                if (_disposed || _syncEngine != null)
+                if (_disposed || _realtimeSync != null)
                 {
                     return;
                 }
@@ -63,7 +62,6 @@ namespace Emby.Plugins.WatchTogether
                 var previousServerId = plugin.ServerId;
                 SessionBridge bridge = null;
                 RealtimeSyncCoordinator realtimeSync = null;
-                SyncEngine syncEngine = null;
                 RoomInvitationManager invitations = null;
                 bool configurationSubscribed = false;
                 bool sessionEventsSubscribed = false;
@@ -78,34 +76,15 @@ namespace Emby.Plugins.WatchTogether
                     try { notificationLanguages = new NotificationLanguageStore(Path.Combine(plugin.DataFolderPath, "notification-languages.json"), _jsonSerializer); }
                     catch (Exception ex) { LogStartupException("通知语言存储不可用。", ex); }
                     invitations = new RoomInvitationManager(creatorInRoom: rooms.IsUserInAnyRoom);
-                    var provider = new SessionBridgeSnapshotProvider(bridge);
                     var issuer = new SessionBridgeCommandIssuer(bridge, _logManager);
-                    var options = SyncEngineOptions.From(plugin.Configuration);
 
                     realtimeSync = new RealtimeSyncCoordinator(
                         rooms,
                         _sessionManager,
                         _jsonSerializer,
                         plugin.ResolveServerId,
-                        logManager: _logManager,
-                        wakeEngine: () => _syncEngine?.RequestImmediatePoll(),
                         messageIssuer: issuer,
-                        notifyOnSyncActions: options.NotifyOnSyncActions,
                         notificationLanguage: userId => notificationLanguages?.GetLanguage(userId) ?? "zh");
-
-                    syncEngine = new SyncEngine(
-                        rooms,
-                        provider,
-                        issuer,
-                        plugin.ResolveServerId,
-                        pollIntervalSeconds: options.PollIntervalSeconds,
-                        pauseOtherOnPlaybackStop: options.PauseOtherOnPlaybackStop,
-                        notifyOtherOnPlaybackStop: options.NotifyOtherOnPlaybackStop,
-                        notifyOnSyncActions: options.NotifyOnSyncActions,
-                        messageIssuer: issuer,
-                        logManager: _logManager,
-                        notificationLanguage: userId => notificationLanguages?.GetLanguage(userId) ?? "zh",
-                        realtimeSync: realtimeSync);
 
                     // Keep the internal ownership visible to event handlers while
                     // withholding all runtime references from Plugin until Start
@@ -118,7 +97,6 @@ namespace Emby.Plugins.WatchTogether
                     _bridge = bridge;
                     _issuer = issuer;
                     _realtimeSync = realtimeSync;
-                    _syncEngine = syncEngine;
 
                     plugin.ConfigurationChanged += OnConfigurationChanged;
                     configurationSubscribed = true;
@@ -128,11 +106,10 @@ namespace Emby.Plugins.WatchTogether
                     // Close the small race between taking the startup snapshot
                     // and subscribing to the plugin event.
                     var latestOptions = SyncEngineOptions.From(plugin.Configuration);
-                    syncEngine.UpdateOptions(latestOptions);
+
                     realtimeSync.UpdateOptions(latestOptions);
                     plugin.ApplicationHost = _applicationHost;
                     plugin.ResolveServerId();
-                    syncEngine.Start();
 
                     if (!ReferenceEquals(Plugin.Instance, plugin))
                     {
@@ -140,7 +117,7 @@ namespace Emby.Plugins.WatchTogether
                     }
 
                     // Publish the runtime graph only after every object has been
-                    // constructed and the background engine has started.
+                    // constructed and the coordinator is ready.
                     plugin.NotificationLanguages = notificationLanguages;
                     plugin.Store = store;
                     plugin.Rooms = rooms;
@@ -178,11 +155,6 @@ namespace Emby.Plugins.WatchTogether
                         _realtimeSync = null;
                     }
 
-                    if (ReferenceEquals(_syncEngine, syncEngine))
-                    {
-                        _syncEngine = null;
-                    }
-
                     if (ReferenceEquals(_bridge, bridge))
                     {
                         _bridge = null;
@@ -215,15 +187,6 @@ namespace Emby.Plugins.WatchTogether
 
                     try
                     {
-                        syncEngine?.Dispose();
-                    }
-                    catch (Exception disposeException)
-                    {
-                        LogStartupException("Watch Together 启动失败后的同步引擎清理失败。", disposeException);
-                    }
-
-                    try
-                    {
                         bridge?.Dispose();
                     }
                     catch (Exception disposeException)
@@ -249,7 +212,7 @@ namespace Emby.Plugins.WatchTogether
                 var plugin = _plugin;
                 var bridge = _bridge;
                 var realtimeSync = _realtimeSync;
-                var syncEngine = _syncEngine;
+
                 var invitations = _invitations;
 
                 UnsubscribeFromConfigurationChanges(plugin);
@@ -263,7 +226,7 @@ namespace Emby.Plugins.WatchTogether
                 _invitations = null;
                 _issuer = null;
                 _realtimeSync = null;
-                _syncEngine = null;
+
                 _bridge = null;
 
                 try
@@ -282,15 +245,6 @@ namespace Emby.Plugins.WatchTogether
                 catch (Exception ex)
                 {
                     LogStartupException("Watch Together 停止实时同步协调器失败。", ex);
-                }
-
-                try
-                {
-                    syncEngine?.Dispose();
-                }
-                catch (Exception ex)
-                {
-                    LogStartupException("Watch Together 停止同步引擎失败。", ex);
                 }
 
                 try
@@ -362,7 +316,7 @@ namespace Emby.Plugins.WatchTogether
         {
             if (e?.Options != null)
             {
-                _syncEngine?.UpdateOptions(e.Options);
+
                 _realtimeSync?.UpdateOptions(e.Options);
             }
         }
@@ -378,7 +332,6 @@ namespace Emby.Plugins.WatchTogether
         private void SubscribeToSessionChanges(SessionBridge bridge)
         {
             bridge.PlaybackStart += OnPlaybackStart;
-            bridge.PlaybackProgress += OnPlaybackProgress;
             bridge.PlaybackStopped += OnPlaybackStopped;
             bridge.SessionStarted += OnSessionStarted;
             bridge.SessionEnded += OnSessionEnded;
@@ -393,7 +346,6 @@ namespace Emby.Plugins.WatchTogether
             }
 
             bridge.PlaybackStart -= OnPlaybackStart;
-            bridge.PlaybackProgress -= OnPlaybackProgress;
             bridge.PlaybackStopped -= OnPlaybackStopped;
             bridge.SessionStarted -= OnSessionStarted;
             bridge.SessionEnded -= OnSessionEnded;
@@ -401,52 +353,26 @@ namespace Emby.Plugins.WatchTogether
         }
 
         private void OnPlaybackStart(object sender, EventArgs e) =>
-            RequestImmediatePollIfRelevant((e as PlaybackProgressEventArgs)?.Session, allowEmptyUserId: false);
-
-        private void OnPlaybackProgress(object sender, EventArgs e) =>
-            RequestImmediatePollIfRelevant((e as PlaybackProgressEventArgs)?.Session, allowEmptyUserId: false);
+            OnSessionChange((e as PlaybackProgressEventArgs)?.Session, allowEmptyUserId: false);
 
         private void OnPlaybackStopped(object sender, PlaybackStopEventArgs e) =>
-            RequestImmediatePollIfRelevant(e?.Session, allowEmptyUserId: false);
+            OnSessionChange(e?.Session, allowEmptyUserId: false);
 
         private void OnSessionStarted(object sender, SessionEventArgs e) =>
-            RequestImmediatePollIfRelevant(e?.SessionInfo, allowEmptyUserId: false);
+            OnSessionChange(e?.SessionInfo, allowEmptyUserId: false);
 
         private void OnSessionEnded(object sender, SessionEventArgs e) =>
-            RequestImmediatePollIfRelevant(e?.SessionInfo, allowEmptyUserId: true);
+            OnSessionChange(e?.SessionInfo, allowEmptyUserId: true);
 
         private void OnCapabilitiesChanged(object sender, SessionEventArgs e) =>
-            RequestImmediatePollIfRelevant(e?.SessionInfo, allowEmptyUserId: false);
+            OnSessionChange(e?.SessionInfo, allowEmptyUserId: false);
 
-        private void RequestImmediatePollIfRelevant(SessionInfo session, bool allowEmptyUserId)
+        private void OnSessionChange(SessionInfo session, bool allowEmptyUserId)
         {
             var rooms = _rooms;
-            var syncEngine = _syncEngine;
-            if (rooms == null || syncEngine == null || rooms.RoomCount == 0)
-            {
-                return;
-            }
-
-            if (session == null)
-            {
-                syncEngine.RequestImmediatePoll();
-                return;
-            }
-
-            if (string.IsNullOrWhiteSpace(session.UserId))
-            {
-                if (allowEmptyUserId)
-                {
-                    syncEngine.RequestImmediatePoll();
-                }
-
-                return;
-            }
-
-            if (rooms.IsUserInAnyJoinedRoom(session.UserId))
-            {
-                syncEngine.RequestImmediatePoll();
-            }
+            if (rooms == null || rooms.RoomCount == 0) return;
+            if (string.IsNullOrWhiteSpace(session?.UserId) ? allowEmptyUserId : rooms.IsUserInAnyJoinedRoom(session.UserId))
+                _realtimeSync?.Wake(session?.UserId);
         }
     }
 }

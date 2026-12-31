@@ -104,7 +104,7 @@ namespace Emby.Plugins.WatchTogether.Tests
         }
 
         [Fact]
-        public void EntryPoint_FiltersNonRoomSessionEvents_AndWakesForJoinedMembersAndNewRooms()
+        public void EntryPoint_WithoutRegisteredPlayersNeverScansSessions()
         {
             var root = Path.Combine(Path.GetTempPath(), "watch-together-entry-point-wake-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
@@ -146,10 +146,9 @@ namespace Emby.Plugins.WatchTogether.Tests
                 Thread.Sleep(120);
                 Assert.Equal(0, Volatile.Read(ref sessionReads));
 
-                // Creating a room automatically wakes the sleeping engine.
+                // A persisted room is not permission to start sampling all sessions.
                 var room = plugin.Rooms.CreateRoom("server-1", "", "room", "u1", new[] { "u1", "u2" }, "u1");
-                Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref sessionReads) >= 1, TimeSpan.FromSeconds(2)),
-                    "Creating a room did not wake the background poll.");
+                Assert.Equal(0, Volatile.Read(ref sessionReads));
 
                 // Leave u2 so u2 is a participant who is not currently joined.
                 Assert.True(plugin.Rooms.LeaveParticipant(room.Id, "u2"));
@@ -175,30 +174,26 @@ namespace Emby.Plugins.WatchTogether.Tests
                 Thread.Sleep(150);
                 Assert.Equal(readsBeforeFilteredEvents, Volatile.Read(ref sessionReads));
 
-                // Joined member PlaybackProgress wakes immediately.
+                // Progress, start and end notifications use only the registered connection index.
                 sessionManager.Raise(
                     m => m.PlaybackProgress += null,
                     new PlaybackProgressEventArgs { Session = new SessionInfo { Id = "s1", UserId = "u1" } });
-                Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref sessionReads) > readsBeforeFilteredEvents,
-                    TimeSpan.FromSeconds(2)), "Joined member PlaybackProgress did not wake the engine.");
+                Assert.Equal(readsBeforeFilteredEvents, Volatile.Read(ref sessionReads));
 
-                // Joined member PlaybackStart wakes immediately.
                 Thread.Sleep(50);
                 int readsBeforeStart = Volatile.Read(ref sessionReads);
                 sessionManager.Raise(
                     m => m.PlaybackStart += null,
                     new PlaybackProgressEventArgs { Session = new SessionInfo { Id = "s1", UserId = "u1" } });
-                Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref sessionReads) > readsBeforeStart,
-                    TimeSpan.FromSeconds(2)), "Joined member PlaybackStart did not wake the engine.");
+                Assert.Equal(readsBeforeStart, Volatile.Read(ref sessionReads));
 
-                // SessionEnded with empty UserId conservatively wakes when rooms exist.
                 Thread.Sleep(50);
                 int readsBeforeEmptyEnd = Volatile.Read(ref sessionReads);
                 sessionManager.Raise(
                     m => m.SessionEnded += null,
                     new SessionEventArgs { SessionInfo = new SessionInfo { Id = "s-empty", UserId = null } });
-                Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref sessionReads) > readsBeforeEmptyEnd,
-                    TimeSpan.FromSeconds(2)), "SessionEnded with empty UserId did not conservatively wake.");
+                Assert.Equal(readsBeforeEmptyEnd, Volatile.Read(ref sessionReads));
+                Assert.Equal(0, plugin.RealtimeSync.ActiveRealtimeRoomCount);
             }
             finally
             {

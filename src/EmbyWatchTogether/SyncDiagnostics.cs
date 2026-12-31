@@ -15,6 +15,8 @@ namespace Emby.Plugins.WatchTogether
     public sealed class RoomDiagnostics
     {
         public string SchemaVersion { get; set; }
+        public RealtimeSummary Realtime { get; set; }
+        public string LastSyncExit { get; set; }
         public string PluginVersion { get; set; }
         public string RoomHash { get; set; }
         public string ServerHash { get; set; }

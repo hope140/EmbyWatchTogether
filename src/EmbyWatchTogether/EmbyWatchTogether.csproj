@@ -4,14 +4,15 @@
     <LangVersion>latest</LangVersion>
     <RootNamespace>Emby.Plugins.WatchTogether</RootNamespace>
     <AssemblyName>Emby.Plugins.WatchTogether</AssemblyName>
-    <Version>1.8.1.16</Version>
-    <FileVersion>1.8.1.16</FileVersion>
-    <AssemblyVersion>1.8.1.16</AssemblyVersion>
+    <Version>1.8.1.17</Version>
+    <FileVersion>1.8.1.17</FileVersion>
+    <AssemblyVersion>1.8.1.17</AssemblyVersion>
     <Description>Emby server plugin for two-person synchronized watching (Watch Together).</Description>
     <Nullable>disable</Nullable>
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="EmbyWatchTogether.Tests" />
     <PackageReference Include="MediaBrowser.Server.Core" Version="4.9.0.52-beta" />
     <PackageReference Include="System.Memory" Version="4.6.0" />
   </ItemGroup>
