@@ -232,8 +232,7 @@ namespace Emby.Plugins.WatchTogether
             {
                 if (input.Action == "stop")
                 {
-                    if (input.MediaRev == t.MediaRev && (string.IsNullOrEmpty(input.PlaybackId) ||
-                        input.PlaybackId == m.Sample.PlaybackId))
+                    if (t.MatchesStop(m, input))
                         End(t, input.Reason == "playback_stopped" ? "playback_stopped" : "left", m);
                     return;
                 }

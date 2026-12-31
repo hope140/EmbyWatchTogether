@@ -36,6 +36,7 @@ readline.createInterface({input: process.stdin}).on('line', line => {
   if (m.op === 'play' || m.op === 'pause') snapshot.isPaused = m.op === 'pause';
   if (m.op === 'wait' || m.op === 'recover') snapshot.isBuffering = m.op === 'wait';
   if (m.op === 'select') for (const item of m.items) load(item);
+  if (m.op === 'stop') c.onPlaybackStop();
   for (const f of m.frames) c.handleWebSocketMessage(f);
   c.tick();
   process.stdout.write(JSON.stringify({ sent: output.splice(0), item:snapshot.itemId, pos:snapshot.positionMs, paused:snapshot.isPaused })+'\n');

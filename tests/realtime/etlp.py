@@ -40,6 +40,8 @@ with redirect_stdout(sys.stderr):
                 mpv.media_title = item + '.mkv'
                 mpv.position = 0
                 c.on_item_changed(item, 'ms1', snapshot=mpv.snapshot())
+        if m['op'] == 'stop':
+            c.on_stop(generation=1)
         c.on_local_snapshot(mpv.snapshot())
         for f in m['frames']:
             c.offer_message(f['MessageType'], f['Data'], generation=1)

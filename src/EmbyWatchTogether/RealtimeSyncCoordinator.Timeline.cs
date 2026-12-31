@@ -86,6 +86,8 @@ namespace Emby.Plugins.WatchTogether
             public SyncOrigin Origin = new SyncOrigin { Member = "primary" };
             public long Deadline, SwitchDeadline;
             private long _previousDrift, _previousSample;
+            private string _openingPlayback;
+            private long _selectedFrom;
             public string Completion = "播放进度已对齐";
             public Member Primary => Members[0];
 
@@ -117,6 +119,19 @@ namespace Emby.Plugins.WatchTogether
                 At = now;
             }
 
+            public bool MatchesStop(Member sender, SyncInput input)
+            {
+                if (sender == Primary && !string.IsNullOrEmpty(_openingPlayback))
+                {
+                    // Stop can overtake the selection's first report. Until that
+                    // report, only the newest selected playback may end the pair.
+                    return input.PlaybackId == _openingPlayback &&
+                        (input.MediaRev == MediaRev || (_selectedFrom > 0 && input.MediaRev == _selectedFrom));
+                }
+                return input.MediaRev == MediaRev &&
+                    (string.IsNullOrEmpty(input.PlaybackId) || input.PlaybackId == sender.Sample.PlaybackId);
+            }
+
             public bool Accept(string action, Member sender, SyncInput input, long now)
             {
                 bool admin = sender == null;
@@ -125,6 +140,9 @@ namespace Emby.Plugins.WatchTogether
                 {
                     case "select":
                         if (sender != Primary || string.IsNullOrWhiteSpace(input.ItemId) || !input.PositionMs.HasValue) return false;
+                        _openingPlayback = input.PlaybackId;
+                        _selectedFrom = input.MediaRev <= MediaRev && input.PlaybackId != sender.Sample.PlaybackId
+                            ? input.MediaRev : 0;
                         Item = input.ItemId;
                         Source = input.MediaSourceId;
                         Paused = input.Paused;
@@ -188,6 +206,7 @@ namespace Emby.Plugins.WatchTogether
             public bool Observe(Member who, long now)
             {
                 var s = who.Sample;
+                if (who == Primary && IsCurrent(who)) _openingPlayback = null;
                 // Only two independent, continuous observations can calibrate the stable host clock.
                 // A large discontinuity requires an explicit seek, never an inferred change of authority.
                 if (who == Primary && Deadline == 0 && !Frozen && Playing(who))

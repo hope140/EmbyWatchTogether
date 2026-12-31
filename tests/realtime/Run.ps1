@@ -118,7 +118,15 @@ foreach ($primary in 'PC','ETLP') {
                 ($clients[1].actions -join ',') -ne 'seek,seek,seek,seek,play,pause') {
                 throw "$primary/$peer missing user action or unexpected control echo"
             }
-            Write-Output "$primary -> $peer PASS (bind, rapid seeks and selection, cache recovery and user pause)"
+            # Stop before the primary processes any of the selection replies.
+            Step-PlaybackProbe $clients[0] 'select'
+            Step-PlaybackProbe $clients[0] 'stop'
+            Step-PlaybackPair 3 100
+            if ($room.Sync.IsRoomRealtimeActive($room.Room.Id) -or $room.B.Last.Reason -ne 'playback_stopped' -or
+                !$room.B.Last.Pause -or $room.A.Last.Pause -or @($clients[0].actions -eq 'stop').Count -ne 1) {
+                throw "$primary/$peer did not release the stopped selection"
+            }
+            Write-Output "$primary -> $peer PASS (bind, rapid seeks and selection, cache recovery, user pause and stop)"
         } finally {
             foreach ($probe in $clients) {
                 $probe.child.StandardInput.Close()

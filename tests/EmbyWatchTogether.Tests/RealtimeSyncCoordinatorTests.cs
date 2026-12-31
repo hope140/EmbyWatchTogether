@@ -160,20 +160,22 @@ namespace Emby.Plugins.WatchTogether.Tests
                 Assert.True(Sync.IsRoomRealtimeActive(Room.Id));
             }
             public Task Report(FakeSocket m, long position, bool pause, bool buffer = false, string phase = "ready",
-                long? applied = null, string item = null, string epoch = null, long? clientSendMs = null, long sampleAgeMs = 0) =>
+                long? applied = null, string item = null, string epoch = null, long? clientSendMs = null,
+                long sampleAgeMs = 0, string playback = null) =>
                 Wire(m, "Report", JsonSerializer.Serialize(new {
                     version = 2, roomId = Room.Id, inviteId = m.Last.InviteId, epoch = epoch ?? m.Last.Epoch ?? "",
                     seq = ++m.Seq, mediaRev = m.Last.MediaRev, receivedRev = m.Last.Rev, appliedRev = applied ?? m.Last.Rev,
-                    itemId = item ?? m.Last.ItemId ?? "ep1", mediaSourceId = "ms1", playbackId = "p-" + m.DeviceId,
+                    itemId = item ?? m.Last.ItemId ?? "ep1", mediaSourceId = "ms1", playbackId = playback ?? "p-" + m.DeviceId,
                     positionMs = position, paused = pause, buffering = buffer, phase, baseRate = 1, canSetRate = true,
                     clientSendMs, sampleAgeMs
                 }));
             public Task Intent(FakeSocket m, string action, long position = 0, string item = "ep1",
-                long? media = null, long? seq = null, double rate = 1, string reason = "") =>
+                long? media = null, long? seq = null, double rate = 1, string reason = "", string playback = null) =>
                 Wire(m, "Intent", JsonSerializer.Serialize(new {
                     version = 2, roomId = Room.Id, inviteId = m.Last.InviteId, epoch = m.Last.Epoch,
                     seq = seq ?? ++m.Seq, baseRev = m.Last.Rev, mediaRev = media ?? m.Last.MediaRev,
-                    itemId = item, mediaSourceId = "ms1", positionMs = position, action, baseRate = rate, reason
+                    itemId = item, mediaSourceId = "ms1", positionMs = position, action, baseRate = rate, reason,
+                    playbackId = playback
                 }));
             public void Dispose() => Sync.Dispose();
         }
@@ -855,6 +857,52 @@ namespace Emby.Plugins.WatchTogether.Tests
             await p.Report(p.A, 1000, true);
             await p.Report(p.B, 1000, true);
             Assert.Equal(action == "pause" ? "pause" : "play", p.B.Last.Intent);
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(2)]
+        public async Task ImmediateStopCanNameTheSelectionBeforeItsFirstReport(long media)
+        {
+            using var p = new Pair();
+            await p.Join();
+            await p.Intent(p.A, "select", item: "ep2", playback: "new");
+            await p.Intent(p.A, "stop", media: media, playback: "new", reason: "playback_stopped");
+            Assert.False(p.Sync.IsRoomRealtimeActive(p.Room.Id));
+            Assert.Equal("playback_stopped", p.B.Last.Reason);
+            Assert.True(p.B.Last.Pause);
+            Assert.False(p.A.Last.Pause);
+        }
+
+        [Theory]
+        [InlineData(1, "intermediate")]
+        [InlineData(2, "latest")]
+        [InlineData(3, "p-a")]
+        [InlineData(3, null)]
+        public async Task EarlierPlaybackCannotStopTheFinalSelection(long media, string playback)
+        {
+            using var p = new Pair();
+            await p.Join();
+            await p.Intent(p.A, "select", media: 1, item: "ep2", playback: "intermediate");
+            await p.Intent(p.A, "select", media: 1, item: "ep3", playback: "latest");
+            await p.Intent(p.A, "stop", media: media, playback: playback, reason: "playback_stopped");
+            Assert.True(p.Sync.IsRoomRealtimeActive(p.Room.Id));
+            Assert.Equal("ep3", p.B.Last.ItemId);
+            await p.Intent(p.A, "stop", media: 1, playback: "latest", reason: "playback_stopped");
+            Assert.Equal("playback_stopped", p.B.Last.Reason);
+        }
+
+        [Fact]
+        public async Task ACurrentMediaReportEndsTheAllowanceForThePreviousRevision()
+        {
+            using var p = new Pair();
+            await p.Join();
+            await p.Intent(p.A, "select", item: "ep2", playback: "new");
+            await p.Report(p.A, 0, true, playback: "new");
+            await p.Intent(p.A, "stop", media: 1, playback: "new", reason: "playback_stopped");
+            Assert.True(p.Sync.IsRoomRealtimeActive(p.Room.Id));
+            await p.Intent(p.A, "stop", media: 2, playback: "new", reason: "playback_stopped");
+            Assert.Equal("playback_stopped", p.B.Last.Reason);
         }
 
         [Theory]
