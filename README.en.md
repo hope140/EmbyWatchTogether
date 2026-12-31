@@ -11,7 +11,7 @@ Watch together with another person on the same Emby Server using separate accoun
 | Channel | Download | For whom |
 | --- | --- | --- |
 | Stable | [v1.8.1.0](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.0) · [notes](docs/releases/v1.8.1.0.md) | First installs and everyday use |
-| Beta | [v1.8.1.16](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.16) · [notes](docs/releases/v1.8.1.16.md) | Adds optional `startupPending` playback-readiness coordination (25s bounded initial ACK window that tightens back to 4s on ready) to the WebSocket v1 real-time sync channel, fixing follower startup hang when joining a paused host. |
+| Beta | [v1.8.1.17](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.17) · [notes](docs/releases/v1.8.1.17.md) | Both players must support V2. Shared playback targets coordinate episode changes, slow seeks and buffering. |
 
 ## Install
 
