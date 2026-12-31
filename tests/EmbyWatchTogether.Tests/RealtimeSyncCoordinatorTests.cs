@@ -585,7 +585,7 @@ namespace Emby.Plugins.WatchTogether.Tests
         }
 
         [Fact]
-        public async Task DriftWithinTheClockEstimateUncertaintyDoesNotReissueATarget()
+        public async Task SmallDriftWithinTheClockEstimateUncertaintyDoesNotReissueATarget()
         {
             using var p = new Pair();
             await p.Join(false);
@@ -599,6 +599,24 @@ namespace Emby.Plugins.WatchTogether.Tests
                 Assert.Equal(1, p.A.Last.Rev);
                 p.Now += 2500;
             }
+        }
+
+        [Fact]
+        public async Task SustainedPrimaryDriftAboveTheDeadbandStillCorrectsOnAWiderLink()
+        {
+            using var p = new Pair();
+            await p.Join(false);
+            p.Now += 800;
+            for (int n = 0; n < 3; n++)
+            {
+                // Host is consistently 300 ms ahead and the peer 100 ms behind.
+                // This should settle early, not after a later network change.
+                await p.Report(p.A, 120700 + 2500 * n, false, clientSendMs: 900000 + 2500 * n);
+                await p.Report(p.B, 120300 + 2500 * n, false, clientSendMs: 400000 + 2500 * n);
+                p.Now += 2500;
+            }
+            Assert.Equal(2, p.A.Last.Rev);
+            Assert.Equal(125700, p.A.Last.AnchorMs);
         }
 
         [Fact]

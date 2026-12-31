@@ -27,8 +27,10 @@ namespace Emby.Plugins.WatchTogether
             private long _lower = long.MinValue, _upper = long.MaxValue;
             private long? _window;
 
-            // The midpoint has an uncertainty of half the remaining interval.
-            // Smaller differences can be just network asymmetry, not drift.
+            public bool CanCalibrate => _window.HasValue;
+
+            // Inside the deadband, a small separation can be network asymmetry.
+            // Require both observations to resolve it before changing the target.
             public bool Supports(long drift, double rate) => _window.HasValue &&
                 Math.Abs(drift) * 2d >= _window.Value * rate;
 
@@ -175,7 +177,7 @@ namespace Emby.Plugins.WatchTogether
                 // Each player can be inside the 200 ms deadband while their
                 // actual separation is noticeable. Compare at the sample times.
                 var peer = Members[1];
-                if (!Playing(peer) || !Primary.Sample.ClientSendMs.HasValue ||
+                if (!Playing(peer) || !Primary.Clock.Supports(primaryDrift, Rate) ||
                     Math.Abs(Primary.SampleAt - peer.SampleAt) > 2 * ReportPeriodMs) return false;
                 long other = peer.Sample.PositionMs.Value - Position(peer.SampleAt);
                 return Math.Abs(other) <= DriftDeadbandMs && peer.Clock.Supports(other, Rate) &&
@@ -192,7 +194,7 @@ namespace Emby.Plugins.WatchTogether
                 {
                     long drift = s.PositionMs.Value - Position(who.SampleAt);
                     bool usable = Math.Abs(drift) <= ConfirmationMs &&
-                        (!s.ClientSendMs.HasValue || who.Clock.Supports(drift, Rate)) &&
+                        (!s.ClientSendMs.HasValue || who.Clock.CanCalibrate) &&
                         (Math.Abs(drift) > DriftDeadbandMs || OppositeErrors(drift));
                     if (usable && _previousDrift * drift > 0 && who.SampleAt - _previousSample >= 1000 &&
                         Math.Abs(_previousDrift - drift) <= 350)
