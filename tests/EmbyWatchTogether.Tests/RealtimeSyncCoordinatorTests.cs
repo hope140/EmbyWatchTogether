@@ -232,6 +232,65 @@ namespace Emby.Plugins.WatchTogether.Tests
         }
 
         [Fact]
+        public async Task MembershipWakeDoesNotProbeBoundDevicesOrRefreshUnrelatedInvites()
+        {
+            using var p = new Pair();
+            await p.Join();
+            var a2 = new FakeSocket(Guid.NewGuid(), "a2");
+            var b2 = new FakeSocket(Guid.NewGuid(), "b2");
+            var other = p.Rooms.CreateSelfServiceRoom("srv", "", "other", a2.UserId, b2.UserId, DateTimeOffset.UtcNow);
+            await p.Register(a2);
+            await p.Register(b2);
+            var waiting = a2.Last.InviteId;
+            var active = p.A.Last.Epoch;
+            p.A.Mock.Invocations.Clear();
+            p.B.Mock.Invocations.Clear();
+            p.Sync.Wake(p.A.UserId, playbackStarted: true);
+            p.Sync.Wake(null);
+            await p.Sync.FlushAsync();
+            Assert.Equal(active, p.A.Last.Epoch);
+            Assert.Equal(waiting, a2.Last.InviteId);
+            Assert.Equal("bind", b2.Last.Mode);
+            p.A.Mock.VerifyGet(c => c.State, Times.Never);
+            p.B.Mock.VerifyGet(c => c.State, Times.Never);
+
+            p.Rooms.LeaveParticipant(other.Id, a2.UserId);
+            await p.Sync.FlushAsync();
+            Assert.Equal("dormant", a2.Last.Mode);
+            Assert.Equal("dormant", b2.Last.Mode);
+            Assert.True(p.Sync.IsRoomRealtimeActive(p.Room.Id));
+            p.Rooms.SetParticipantJoined(other.Id, a2.UserId, true);
+            await p.Sync.FlushAsync();
+            Assert.Equal("bind", a2.Last.Mode);
+            Assert.NotEqual(waiting, a2.Last.InviteId);
+            Assert.Equal(active, p.B.Last.Epoch);
+        }
+
+        [Fact]
+        public async Task MultipleWaitingDevicesProbeEachSocketOncePerMembershipWake()
+        {
+            using var p = new Pair();
+            var extra = new FakeSocket(p.B.UserGuid, "extra");
+            await p.Register(p.A);
+            await p.Register(p.B);
+            await p.Register(extra);
+            foreach (var m in new[] { p.A, p.B, extra }) m.Mock.Invocations.Clear();
+            p.Sync.Wake(null);
+            await p.Sync.FlushAsync();
+            foreach (var m in new[] { p.A, p.B, extra })
+            {
+                m.Mock.VerifyGet(c => c.State, Times.AtMostOnce);
+                Assert.Equal("bind", m.Last.Mode);
+            }
+            p.B.Close();
+            await p.Sync.FlushAsync();
+            Assert.Equal("bind", p.A.Last.Mode);
+            extra.Close();
+            await p.Sync.FlushAsync();
+            Assert.Equal("dormant", p.A.Last.Mode);
+        }
+
+        [Fact]
         public async Task OrdinaryWakeDoesNotRenewAndExpiredInvitationCannotBind()
         {
             using var p = new Pair();

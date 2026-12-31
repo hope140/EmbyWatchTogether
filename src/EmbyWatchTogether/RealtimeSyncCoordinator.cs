@@ -102,26 +102,55 @@ namespace Emby.Plugins.WatchTogether
             lock (_gate)
             {
                 if (_disposed) return;
-                var rooms = _rooms.ListRooms().Where(ValidRoom).ToArray();
-                foreach (var t in _active.Values.ToArray())
-                    if (!rooms.Contains(t.Room) || t.Members.Any(m => !t.Room.IsJoined(m.User)))
-                        End(t, "membership_changed");
-                foreach (var m in _connections.Values.ToArray())
-                {
-                    var room = rooms.FirstOrDefault(r => r.IsJoined(m.User) &&
-                        (user == null || r.IsJoined(user)) && HasPeer(r, m));
-                    if (user != null && room == null) continue;
-                    if (room != null && _active.ContainsKey(room.Id)) continue;
-                    // A real playback start renews the pair together, including the clients' local timers.
-                    if (!Same(m.RoomId, room?.Id)) Invite(m, room);
-                    else if (playbackStarted && room != null) Invite(m, room, m.FollowPrimary);
-                }
+                MatchMembers(user, playbackStarted);
                 Schedule();
             }
         }
 
-        private bool HasPeer(Room room, Member m) => _connections.Values.Any(other =>
-            !Same(m.User, other.User) && room.IsJoined(other.User) && other.Socket.State == WebSocketState.Open);
+        private void MatchMembers(string user, bool playbackStarted)
+        {
+            // Membership is unique across rooms. Index one snapshot per wake instead
+            // of scanning every room and every other socket for each device.
+            var rooms = _rooms.ListRooms();
+            var pairs = new Dictionary<string, (Room Room, string Peer)>(rooms.Count * 2, StringComparer.OrdinalIgnoreCase);
+            foreach (var room in rooms)
+            {
+                if (!ValidRoom(room)) continue;
+                var ids = room.ParticipantUserIds;
+                pairs[ids[0]] = (room, ids[1]);
+                pairs[ids[1]] = (room, ids[0]);
+            }
+            foreach (var t in _active.Values.ToArray())
+                if (!pairs.TryGetValue(t.Primary.User, out var pair) || pair.Room != t.Room)
+                    End(t, "membership_changed");
+
+            Room scope = null;
+            if (user != null)
+            {
+                if (!pairs.TryGetValue(user, out var pair) || _active.ContainsKey(pair.Room.Id)) return;
+                scope = pair.Room;
+            }
+            // Sending an invitation may disconnect a blocked socket, so collect
+            // candidates before mutating the connection registry.
+            var waiting = new List<(Member Member, Room Room, string Peer)>();
+            var online = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var m in _connections.Values)
+            {
+                pairs.TryGetValue(m.User, out var pair);
+                if (scope != null && scope != pair.Room) continue;
+                if (pair.Room == null && m.RoomId == null) continue;
+                if (pair.Room != null && _active.ContainsKey(pair.Room.Id)) continue;
+                waiting.Add((m, pair.Room, pair.Peer));
+                if (pair.Room != null && m.Socket.State == WebSocketState.Open) online.Add(m.User);
+            }
+            foreach (var (m, candidate, peer) in waiting)
+            {
+                var room = online.Contains(peer) ? candidate : null;
+                if (scope != null && room == null) continue;
+                if (!Same(m.RoomId, room?.Id)) Invite(m, room);
+                else if (playbackStarted && room != null) Invite(m, room, m.FollowPrimary);
+            }
+        }
 
         private void Register(IWebSocketConnection socket, string user, SyncInput input)
         {
@@ -140,10 +169,9 @@ namespace Emby.Plugins.WatchTogether
                 _connections.Add(socket.Id, m);
                 existing = m;
             }
-            var room = _rooms.ListRooms().FirstOrDefault(r => ValidRoom(r) && r.IsJoined(user));
-            // A second device cannot displace a running pair by registering.
-            if (room == null || _active.ContainsKey(room.Id) || !HasPeer(room, existing)) Invite(existing, null);
-            else Wake(user);
+            MatchMembers(user, false);
+            // A lone device or an extra device in a running pair stays dormant.
+            if (existing.Invite == null) Invite(existing, null);
         }
 
         public Task ProcessMessageAsync(WebSocketMessageInfo message)
