@@ -46,9 +46,8 @@ namespace Emby.Plugins.WatchTogether
                 Paused = sample.Paused;
                 At = now;
                 Anchor = sample.PositionMs.Value;
-                if (!Paused && !sample.Buffering && sample.Phase == "ready")
+                if (!Paused)
                     Anchor += (long)Math.Round((now - primary.SampleAt) * Rate);
-                if (sample.Phase != "ready" || sample.Buffering) Hold = "loading";
                 Deadline = now + LoadMs;
             }
 

@@ -298,6 +298,44 @@ namespace Emby.Plugins.WatchTogether.Tests
         }
 
         [Theory]
+        [InlineData("loading", false)]
+        [InlineData("seeking", false)]
+        [InlineData("ready", true)]
+        public async Task PrimaryMustFinishStartupBeforeProvidingTheFirstAnchor(string phase, bool buffering)
+        {
+            using var p = new Pair();
+            await p.Register(p.A);
+            await p.Register(p.B);
+            await p.Report(p.A, 0, false, buffer: buffering, phase: phase);
+            await p.Report(p.B, 30000, false);
+            Assert.False(p.Sync.IsRoomRealtimeActive(p.Room.Id));
+            Assert.Equal("bind", p.B.Last.Mode);
+            p.Now += 2500;
+            await p.Report(p.A, 120000, true);
+            Assert.True(p.Sync.IsRoomRealtimeActive(p.Room.Id));
+            Assert.Equal(120000, p.B.Last.AnchorMs);
+            Assert.Equal("pause", p.B.Last.Intent);
+            Assert.Equal("", p.B.Last.Hold);
+        }
+
+        [Fact]
+        public async Task LoadingSecondPrimaryStillPreventsAnAmbiguousBinding()
+        {
+            using var p = new Pair();
+            var extra = new FakeSocket(p.A.UserGuid, "other");
+            await p.Register(p.A);
+            await p.Register(extra);
+            await p.Register(p.B);
+            await p.Report(p.A, 120000, true);
+            await p.Report(extra, 0, false, phase: "loading");
+            await p.Report(p.B, 0, false);
+            Assert.False(p.Sync.IsRoomRealtimeActive(p.Room.Id));
+            await p.Report(extra, 0, false, phase: "idle");
+            Assert.True(p.Sync.IsRoomRealtimeActive(p.Room.Id));
+            Assert.Equal(120000, p.B.Last.AnchorMs);
+        }
+
+        [Theory]
         [InlineData(false, 122200)]
         [InlineData(true, 120000)]
         public async Task FreshAnchorAndNoForcedRollback(bool pause, long expected)

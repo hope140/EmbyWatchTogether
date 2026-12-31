@@ -273,6 +273,9 @@ namespace Emby.Plugins.WatchTogether
                 }
             }
             if (host == null || peer == null) return;
+            // Startup may expose zero before a resume seek lands. Keep loading devices
+            // in the ambiguity check, but wait for the primary's usable playback clock.
+            if (host.Sample.Phase != "ready" || host.Sample.Buffering) return;
             bool different = !Same(host.Sample.ItemId, peer.Sample.ItemId) ||
                 !Same(host.Sample.MediaSourceId ?? "", peer.Sample.MediaSourceId ?? "");
             if (different && !peer.FollowPrimary) return;
