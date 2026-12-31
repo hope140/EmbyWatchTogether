@@ -270,16 +270,16 @@ namespace Emby.Plugins.WatchTogether.Tests
             {
                 var issuer = new RecordingIssuer();
                 var plugin = NewPlugin(manager, bridge, "server-1", issuer);
-                var member = NewService(userA);
-                var response = WithPlugin(plugin, () => member.Get(new GetRoomDiagnosticsRequest { Id = room.Id }));
+                var member = NewService(userA, plugin);
+                var response = member.Get(new GetRoomDiagnosticsRequest { Id = room.Id });
                 var diagnostics = Assert.IsType<RoomDiagnostics>(response);
                 Assert.Equal("1", diagnostics.SchemaVersion);
                 Assert.Equal("userA", diagnostics.Participants[0].Alias);
                 Assert.Empty(issuer.Issued);
 
-                var outsider = NewService("33333333333333333333333333333333");
+                var outsider = NewService("33333333333333333333333333333333", plugin);
                 Assert.Throws<UnauthorizedAccessException>(() =>
-                    WithPlugin(plugin, () => outsider.Get(new GetRoomDiagnosticsRequest { Id = room.Id })));
+                    outsider.Get(new GetRoomDiagnosticsRequest { Id = room.Id }));
             }
         }
 
@@ -296,9 +296,9 @@ namespace Emby.Plugins.WatchTogether.Tests
             using (var bridge = new SessionBridge(sessions.Object))
             {
                 var plugin = NewPlugin(manager, bridge, "server-2");
-                var member = NewService(userA);
+                var member = NewService(userA, plugin);
                 Assert.Throws<ServiceUnavailableException>(() =>
-                    WithPlugin(plugin, () => member.Get(new GetRoomDiagnosticsRequest { Id = room.Id })));
+                    member.Get(new GetRoomDiagnosticsRequest { Id = room.Id }));
             }
         }
 
@@ -350,12 +350,12 @@ namespace Emby.Plugins.WatchTogether.Tests
             using (var bridge = new SessionBridge(sessionManager.Object))
             {
                 var plugin = NewPlugin(manager, bridge, "server-1");
-                var member = NewService(userA);
+                var member = NewService(userA, plugin);
+                RoomDiagnostics Read() => Assert.IsType<RoomDiagnostics>(
+                    member.Get(new GetRoomDiagnosticsRequest { Id = room.Id }));
 
-                var beforePollFirst = Assert.IsType<RoomDiagnostics>(
-                    WithPlugin(plugin, () => member.Get(new GetRoomDiagnosticsRequest { Id = room.Id })));
-                var beforePollSecond = Assert.IsType<RoomDiagnostics>(
-                    WithPlugin(plugin, () => member.Get(new GetRoomDiagnosticsRequest { Id = room.Id })));
+                var beforePollFirst = Read();
+                var beforePollSecond = Read();
 
                 Assert.Equal("unknown", beforePollFirst.SnapshotHealth);
                 Assert.Equal("unknown", beforePollSecond.SnapshotHealth);
@@ -371,10 +371,8 @@ namespace Emby.Plugins.WatchTogether.Tests
                     [userA] = DiagnosticSnapshot("engine-session-a", userA, "engine-item-a", stalePollAt),
                 }, stalePollAt);
 
-                var staleFirst = Assert.IsType<RoomDiagnostics>(
-                    WithPlugin(plugin, () => member.Get(new GetRoomDiagnosticsRequest { Id = room.Id })));
-                var staleSecond = Assert.IsType<RoomDiagnostics>(
-                    WithPlugin(plugin, () => member.Get(new GetRoomDiagnosticsRequest { Id = room.Id })));
+                var staleFirst = Read();
+                var staleSecond = Read();
 
                 Assert.Equal("stale", staleFirst.SnapshotHealth);
                 Assert.Equal("stale", staleSecond.SnapshotHealth);
@@ -390,10 +388,8 @@ namespace Emby.Plugins.WatchTogether.Tests
                     [userA] = DiagnosticSnapshot("engine-session-a", userA, "engine-item-a", freshPollAt),
                 }, freshPollAt);
 
-                var freshFirst = Assert.IsType<RoomDiagnostics>(
-                    WithPlugin(plugin, () => member.Get(new GetRoomDiagnosticsRequest { Id = room.Id })));
-                var freshSecond = Assert.IsType<RoomDiagnostics>(
-                    WithPlugin(plugin, () => member.Get(new GetRoomDiagnosticsRequest { Id = room.Id })));
+                var freshFirst = Read();
+                var freshSecond = Read();
 
                 Assert.Equal("fresh", freshFirst.SnapshotHealth);
                 Assert.Equal("fresh", freshSecond.SnapshotHealth);
@@ -401,8 +397,7 @@ namespace Emby.Plugins.WatchTogether.Tests
 
                 typeof(RoomRuntime).GetMethod("EnterSnapshotUnavailableProtection", BindingFlags.Instance | BindingFlags.NonPublic)
                     .Invoke(runtime, null);
-                var unavailable = Assert.IsType<RoomDiagnostics>(
-                    WithPlugin(plugin, () => member.Get(new GetRoomDiagnosticsRequest { Id = room.Id })));
+                var unavailable = Read();
                 Assert.Equal("unavailable", unavailable.SnapshotHealth);
                 Assert.Equal(freshPollAt, GetSnapshotsAtUtc(runtime));
             }
@@ -548,7 +543,7 @@ namespace Emby.Plugins.WatchTogether.Tests
             return plugin;
         }
 
-        private static WatchTogetherService NewService(string userId)
+        private static WatchTogetherService NewService(string userId, Plugin plugin)
         {
 #pragma warning disable SYSLIB0050
             var user = (User)FormatterServices.GetUninitializedObject(typeof(User));
@@ -558,23 +553,13 @@ namespace Emby.Plugins.WatchTogether.Tests
             var auth = new Mock<IAuthorizationContext>();
             auth.Setup(c => c.GetAuthorizationInfo(It.IsAny<IRequest>()))
                 .Returns(new AuthorizationInfo { User = user });
-            return new WatchTogetherService { AuthorizationContext = auth.Object };
+            return new WatchTogetherService { AuthorizationContext = auth.Object, RuntimePlugin = plugin };
         }
 
         private static void SetPluginProperty(Plugin plugin, string name, object value)
         {
             typeof(Plugin).GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
                 .SetValue(plugin, value);
-        }
-
-        private static object WithPlugin(Plugin plugin, Func<object> action)
-        {
-            var property = typeof(Plugin).GetProperty(
-                "Instance", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
-            var previous = (Plugin)property.GetValue(null);
-            property.SetValue(null, plugin);
-            try { return action(); }
-            finally { property.SetValue(null, previous); }
         }
 
         private sealed class RecordingIssuer : ICommandIssuer

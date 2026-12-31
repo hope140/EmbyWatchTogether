@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Net;
@@ -13,6 +12,7 @@ using Xunit;
 
 namespace Emby.Plugins.WatchTogether.Tests
 {
+    [Collection("Plugin singleton")]
     public class WatchTogetherServiceRoutesTests
     {
         [Theory]
@@ -52,14 +52,13 @@ namespace Emby.Plugins.WatchTogether.Tests
         [Fact]
         public void GitHubTokenRoutesRequireAdministratorAndNeverReturnToken()
         {
+            using var instance = new PluginInstanceScope();
             string root = Path.Combine(Path.GetTempPath(), "watch-together-route-tests", Guid.NewGuid().ToString("N"));
             try
             {
                 var plugin = CreatePlugin(root);
-                var admin = CreateService(true);
-                var member = CreateService(false);
-                SetRuntimePlugin(admin, plugin);
-                SetRuntimePlugin(member, plugin);
+                var admin = CreateService(true, plugin);
+                var member = CreateService(false, plugin);
 
                 Assert.Throws<UnauthorizedAccessException>(() => member.Get(new GetGitHubTokenRequest()));
                 Assert.Throws<UnauthorizedAccessException>(() => member.Post(new SetGitHubTokenRequest { Token = "ghp_private" }));
@@ -83,7 +82,6 @@ namespace Emby.Plugins.WatchTogether.Tests
             finally
             {
                 if (Directory.Exists(root)) Directory.Delete(root, true);
-                SetPluginInstance(null);
             }
         }
 
@@ -97,7 +95,7 @@ namespace Emby.Plugins.WatchTogether.Tests
             return plugin;
         }
 
-        private static WatchTogetherService CreateService(bool administrator)
+        private static WatchTogetherService CreateService(bool administrator, Plugin plugin)
         {
 #pragma warning disable SYSLIB0050
             var user = (User)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(User));
@@ -107,24 +105,12 @@ namespace Emby.Plugins.WatchTogether.Tests
             var auth = new Mock<IAuthorizationContext>();
             auth.Setup(c => c.GetAuthorizationInfo(It.IsAny<IRequest>()))
                 .Returns(new AuthorizationInfo { User = user });
-            return new WatchTogetherService { AuthorizationContext = auth.Object };
+            return new WatchTogetherService { AuthorizationContext = auth.Object, RuntimePlugin = plugin };
         }
 
         private static bool GetBoolean(object value, string property)
         {
             return (bool)value.GetType().GetProperty(property).GetValue(value);
-        }
-
-        private static void SetRuntimePlugin(WatchTogetherService service, Plugin plugin)
-        {
-            typeof(WatchTogetherService).GetProperty("RuntimePlugin", BindingFlags.Instance | BindingFlags.NonPublic)
-                .SetValue(service, plugin);
-        }
-
-        private static void SetPluginInstance(Plugin value)
-        {
-            typeof(Plugin).GetProperty("Instance", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
-                .SetValue(null, value);
         }
     }
 }

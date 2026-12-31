@@ -29,6 +29,7 @@ namespace Emby.Plugins.WatchTogether.Tests
         [InlineData(null, "Watch Together")]
         public void UserMenu_UsesServerCultureOnFirstRegistration(string culture, string expected)
         {
+            using var instance = new PluginInstanceScope();
             var manager = new Mock<IServerConfigurationManager>();
             manager.SetupGet(x => x.Configuration).Returns(new ServerConfiguration { UICulture = culture });
             var plugin = new Plugin(Mock.Of<IApplicationPaths>(), Mock.Of<IXmlSerializer>(), manager.Object);
@@ -44,6 +45,7 @@ namespace Emby.Plugins.WatchTogether.Tests
         [Fact]
         public void UserMenu_RereadsServerCultureAndFallsBackWhenUnavailable()
         {
+            using var instance = new PluginInstanceScope();
             var configuration = new ServerConfiguration { UICulture = "zh-CN" };
             var manager = new Mock<IServerConfigurationManager>();
             manager.SetupGet(x => x.Configuration).Returns(configuration);
