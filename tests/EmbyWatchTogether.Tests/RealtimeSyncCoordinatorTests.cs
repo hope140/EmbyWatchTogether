@@ -566,6 +566,59 @@ namespace Emby.Plugins.WatchTogether.Tests
         }
 
         [Theory]
+        [InlineData("pause", true)]
+        [InlineData("play", false)]
+        [InlineData("setRate", false)]
+        public async Task RedundantControlsAcknowledgeOnlyTheSender(string action, bool paused)
+        {
+            using var p = new Pair();
+            await p.Join(paused);
+            await p.Report(p.A, 120000, paused);
+            await p.Report(p.B, 120000, paused);
+            await p.Sync.NotificationsIdle;
+            var otherCount = p.B.Sent.Count;
+            var notices = p.Notices.Messages.Count;
+            var target = p.A.Last;
+            p.Now += 500;
+            await p.Intent(p.A, action);
+            await p.Sync.NotificationsIdle;
+            Assert.Equal(p.A.Seq, p.A.Last.AcceptedSeq);
+            Assert.Equal(target.Rev, p.A.Last.Rev);
+            Assert.Equal(target.AnchorServerMs, p.A.Last.AnchorServerMs);
+            Assert.Equal(otherCount, p.B.Sent.Count);
+            Assert.Equal(notices, p.Notices.Messages.Count);
+        }
+
+        [Fact]
+        public async Task RepeatedPauseCannotRestartAnOutstandingAlignmentDeadline()
+        {
+            using var p = new Pair();
+            await p.Join(false);
+            await p.Intent(p.A, "pause");
+            p.Now += 10000;
+            await p.Report(p.A, 120000, true);
+            await p.Intent(p.B, "pause");
+            p.Now += 5000;
+            p.Sync.Sweep();
+            await p.Sync.FlushAsync();
+            Assert.Equal("alignment_timeout", p.A.Last.Reason);
+        }
+
+        [Fact]
+        public async Task ARealPauseDuringAnAutomaticHoldStillChangesTheIntent()
+        {
+            using var p = new Pair();
+            await p.Join(false);
+            await p.Report(p.A, 120000, false);
+            await p.Report(p.B, 120000, false, true);
+            var held = p.A.Last;
+            await p.Intent(p.A, "pause");
+            Assert.Equal(held.Rev + 1, p.B.Last.Rev);
+            Assert.Equal("buffering", p.B.Last.Hold);
+            Assert.Equal("pause", p.B.Last.Intent);
+        }
+
+        [Theory]
         [InlineData("ep4")]
         [InlineData("ep1")]
         public async Task RapidSelectionConvergesOnLatestEvenOnReturnToOriginal(string last)

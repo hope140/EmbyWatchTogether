@@ -85,6 +85,9 @@ namespace Emby.Plugins.WatchTogether
                         break;
                     case "pause":
                     case "play":
+                        // Receive still acknowledges the user's sequence. Repeating a
+                        // settled intent must not move the clock or extend alignment.
+                        if (!admin && Hold.Length == 0 && Paused == (action == "pause")) return false;
                         FreezeAnchor(now);
                         Paused = action == "pause";
                         break;
@@ -94,7 +97,8 @@ namespace Emby.Plugins.WatchTogether
                         At = now;
                         break;
                     case "setRate":
-                        if (sender != Primary || !ValidRate(input.BaseRate) || Members.Any(m => !m.Sample.CanSetRate)) return false;
+                        if (sender != Primary || input.BaseRate == Rate || !ValidRate(input.BaseRate) ||
+                            Members.Any(m => !m.Sample.CanSetRate)) return false;
                         FreezeAnchor(now);
                         Rate = input.BaseRate;
                         break;
