@@ -13,7 +13,7 @@
 | 通道 | 当前版本 | 适合谁 |
 | --- | --- | --- |
 | 正式版 | [v1.8.1.0](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.0) · [说明](docs/releases/v1.8.1.0.md) | 首次安装和日常使用 |
-| 测试版 | [v1.8.1.16](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.16) · [说明](docs/releases/v1.8.1.16.md) | 实时 WebSocket v1 同步新增 `startupPending` 起播就绪协调（25 秒有界首帧回执窗口与就绪即收紧），配合 EmbyPCClient 修复主控暂停时被控进房卡转圈的问题。 |
+| 测试版 | [v1.8.1.17](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.17) · [说明](docs/releases/v1.8.1.17.md) | 两端需使用支持 V2 的播放端。统一房间播放目标，改进连续换集、慢定位和缓冲等待。 |
 
 首次安装请选择正式版。支持简繁中文、英文、日语、韩语、俄语、法语、德语、西班牙语和巴西葡萄牙语。查看[全部版本说明](docs/releases/README.md)和[客户端兼容性记录](docs/client-compatibility.md)。
 
