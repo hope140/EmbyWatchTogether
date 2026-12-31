@@ -487,10 +487,9 @@ namespace Emby.Plugins.WatchTogether
                 throw new UnauthorizedAccessException("not a room participant");
             }
 
-            var sampledUserIds = new HashSet<string>(
-                (room.ParticipantUserIds ?? Array.Empty<string>()).Where(id => !string.IsNullOrWhiteSpace(id)),
-                StringComparer.OrdinalIgnoreCase);
-            var preSampledCandidates = SampleRoomCandidates(plugin, sampledUserIds);
+            // A room's participant pair is fixed. A leave or rejoin can only
+            // change the subset selected under the gate, never add a third user.
+            var preSampledCandidates = SampleRoomCandidates(plugin, room.ParticipantUserIds);
 
             using var access = plugin.Rooms.TryEnterRoom(request.Id);
             if (access == null || !ReferenceEquals(room, access.Room))
@@ -500,11 +499,7 @@ namespace Emby.Plugins.WatchTogether
 
             var runtime = access.Runtime;
             var now = DateTimeOffset.UtcNow;
-            bool covered = room.JoinedParticipantUserIds != null &&
-                room.JoinedParticipantUserIds.All(id => sampledUserIds.Contains(id));
-            var snapshots = covered
-                ? SelectSnapshots(preSampledCandidates, room, runtime, now)
-                : BuildSnapshots(plugin, room, runtime);
+            var snapshots = SelectSnapshots(preSampledCandidates, room, runtime, now);
             var state = runtime.State;
             var error = runtime.Error;
             return new
@@ -569,10 +564,7 @@ namespace Emby.Plugins.WatchTogether
                     "Watch Together is unavailable on the current server. Please retry shortly.");
             }
 
-            var sampledUserIds = new HashSet<string>(
-                (room.ParticipantUserIds ?? Array.Empty<string>()).Where(id => !string.IsNullOrWhiteSpace(id)),
-                StringComparer.OrdinalIgnoreCase);
-            var preSampledCandidates = SampleRoomCandidates(plugin, sampledUserIds);
+            var preSampledCandidates = SampleRoomCandidates(plugin, room.ParticipantUserIds);
 
             using (var access = plugin.Rooms.TryEnterRoom(request.Id))
             {
@@ -589,11 +581,7 @@ namespace Emby.Plugins.WatchTogether
                 }
 
                 var now = DateTimeOffset.UtcNow;
-                bool covered = room.JoinedParticipantUserIds != null &&
-                    room.JoinedParticipantUserIds.All(id => sampledUserIds.Contains(id));
-                var snapshots = covered
-                    ? SelectSnapshots(preSampledCandidates, room, access.Runtime, now)
-                    : BuildSnapshots(plugin, room, access.Runtime);
+                var snapshots = SelectSnapshots(preSampledCandidates, room, access.Runtime, now);
                 var state = access.Runtime.State;
                 var error = access.Runtime.Error;
                 var details = SyncDiagnostics.Build(
@@ -920,13 +908,6 @@ namespace Emby.Plugins.WatchTogether
             return new { Configured = false };
         }
 
-        private static IReadOnlyDictionary<string, SessionSnapshot> BuildSnapshots(
-            Plugin plugin, Room room, RoomRuntime runtime = null)
-        {
-            var candidates = SampleRoomCandidates(plugin, room?.JoinedParticipantUserIds);
-            return SelectSnapshots(candidates, room, runtime, DateTimeOffset.UtcNow);
-        }
-
         private static IReadOnlyList<SessionSnapshot> SampleRoomCandidates(
             Plugin plugin, IEnumerable<string> userIds)
         {
@@ -1223,13 +1204,6 @@ namespace Emby.Plugins.WatchTogether
                 // configuration object; retain the enabled default.
                 return true;
             }
-        }
-
-        private static string GetStatusReason(Plugin plugin, Room room, RoomRuntime runtime)
-        {
-            return runtime == null
-                ? "waiting_for_playback"
-                : GetStatusReason(plugin, room, runtime, runtime.State, runtime.Error);
         }
 
         private static string GetStatusReason(

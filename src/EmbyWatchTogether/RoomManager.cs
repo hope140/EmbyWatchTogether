@@ -84,11 +84,17 @@ namespace Emby.Plugins.WatchTogether
             {
                 foreach (var room in _store.ListRooms())
                 {
-                    _rooms[room.Id] = room;
-                    _runtimes[room.Id] = new RoomRuntime();
-                    _roomGates[room.Id] = new object();
+                    RegisterRoom(room);
                 }
             }
+        }
+
+        // Only called at startup or after a successful store write under _lock.
+        private void RegisterRoom(Room room)
+        {
+            _rooms[room.Id] = room;
+            _runtimes[room.Id] = new RoomRuntime();
+            _roomGates[room.Id] = new object();
         }
 
         internal long BeginObservation() => Interlocked.Increment(ref _observationSequence);
@@ -155,9 +161,7 @@ namespace Emby.Plugins.WatchTogether
                     isSelfService: false);
 
                 _store?.Create(room);
-                _rooms[room.Id] = room;
-                _runtimes[room.Id] = new RoomRuntime();
-                _roomGates[room.Id] = new object();
+                RegisterRoom(room);
             }
 
             NotifyRoomWakeRequested();
@@ -208,9 +212,7 @@ namespace Emby.Plugins.WatchTogether
                     creatorUserId: creatorUserId,
                     isSelfService: true);
                 _store?.Create(room);
-                _rooms[room.Id] = room;
-                _runtimes[room.Id] = new RoomRuntime();
-                _roomGates[room.Id] = new object();
+                RegisterRoom(room);
             }
 
             NotifyRoomWakeRequested();
