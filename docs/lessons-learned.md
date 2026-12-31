@@ -9,12 +9,14 @@
 - 判断漂移时要对齐采样时刻。同速的两端每 10 秒上报、错开 5 秒，原始偏差能从 −5 秒直接变成 +5 秒。一端每 0.5 秒上报、另一端每 10 秒上报时，即使实际相差 4 秒，原始位置差也可能穿过零点。单端补报追平可撤销偏差计时，普通心跳不能续期或确认。双端都每 10 秒上报、错开 2 秒时，真实领先 4 秒可能交替显示成 2 秒和 12 秒。仅在进度连续时用前后两次上报插值，并按媒体时间刻度比较阈值，避免浮点秒数相减使恰好 3 秒的偏差漏判。成员人数相同时也要核对用户集合，换人后清空两端的位置历史和纠偏计时。回归见 `SyncEngineObservationTests.cs` 和 `SyncEngineTests.cs`。
 
 - V2 的房间位置和锚点时刻必须配对。激活时要投影主控实际播放时间，暂停与等待期间冻结。两次独立可信的主控观测才可校准稳定时钟。验证见 `FreshAnchorAndNoForcedRollback` 和 `AuthoritativeClockOnlyFollowsTwoIndependentStablePrimarySamples`。
+- 单程延迟 450 毫秒时，若把收件时刻直接当采样时刻，两端正常播放也会呈现 450 毫秒的落后。每个媒体目标版本只记录首次实际下发时刻，心跳回显不能刷新这个起点。验证见 `ASlowLinkCannotRepeatedlyPullBothClocksBack` 和 `ADelayedPrimaryStillCalibratesARealDriftAtTheSamplingTime`。
 
 ### 2. 命令确认与重试必须绑定会话身份
 - **结论**：Pending、Suppressed、Barrier 与 Handoff 均绑定 `SessionId + ItemId`，设备重连或身份变化时立即丢弃旧命令，不得跨会话身份确认或重试。
 - **验证**：`SessionSelectorTests`、`SyncEngineTests`。
 
 ### 3. 播放停止必须由持续快照与播放代次过滤确认
+- V2 的选片请求比首条新媒体报告先到。此时核对最新选片的播放编号，避免错用上一集的观测。等待首次绑定时停播须撤销原报告。验证见 `ImmediateStopCanNameTheSelectionBeforeItsFirstReport`、`EarlierPlaybackCannotStopTheFinalSelection` 和 `StopCrossingFirstTargetCancelsOnlyTheUnansweredPlayback`。
 - **结论**：`PlaybackStopped` 仅唤醒轮询，并在 `StoppedPlaybackFilter` 中按实际 `SessionInfo` 与 `PlaySessionId` 撤销该播放对象生命周期内的所有历史快照标记（兼容 Emby 4.10 Stop 前先清媒体并替换 `PlayState` 的行为）。内置命令发送器在调用 Emby 前复核目标快照以及房间 gate 内捕获的来源快照停止标记（`Pause` 仅检查目标），不能改为发送时按 `SessionId` 重新查找。 `PlaybackLifetime` 让历史快照共享本次停止信号，同时单独保留播放激活标记，防止同 ID 重开使旧命令恢复有效。
 - **边界**：换片识别使用采样时冻结的在线事实（`WasOnlineWhenObserved`），不与可撤销的命令资格混用；确认停止（持续 2 秒）时先显式清除旧 Pending 再执行一次停止副作用；桥接路径停止后的新播放须有明确 Start 证据，单条 Progress 不构成重开证据。
 - **验证**：`SyncEngineTests`、`StoppedPlaybackTests`。
