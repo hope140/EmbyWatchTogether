@@ -82,7 +82,8 @@ namespace Emby.Plugins.WatchTogether
             m.RoomId = room?.Id;
             m.FollowPrimary = followPrimary;
             m.Invite = NewId();
-            m.BindUntil = room == null ? 0 : _now() + LoadMs;
+            m.LastSeen = _now();
+            m.BindUntil = room == null ? 0 : m.LastSeen + LoadMs;
             m.Sample = null;
             m.Seq = m.Accepted = m.Confirmed = m.AlignedMedia = 0;
             Queue(m, "Invite", new SyncOutput
@@ -92,9 +93,11 @@ namespace Emby.Plugins.WatchTogether
             });
         }
 
+        private const int FirstReportWindowMs = 3000;
+
         private void RefreshMembership() => Wake(null);
 
-        internal void Wake(string user)
+        internal void Wake(string user, bool playbackStarted = false)
         {
             lock (_gate)
             {
@@ -108,7 +111,10 @@ namespace Emby.Plugins.WatchTogether
                     var room = rooms.FirstOrDefault(r => r.IsJoined(m.User) &&
                         (user == null || r.IsJoined(user)) && HasPeer(r, m));
                     if (user != null && room == null) continue;
-                    if (!Same(m.RoomId, room?.Id) && (room == null || !_active.ContainsKey(room.Id))) Invite(m, room);
+                    if (room != null && _active.ContainsKey(room.Id)) continue;
+                    // A real playback start renews the pair together, including the clients' local timers.
+                    if (!Same(m.RoomId, room?.Id)) Invite(m, room);
+                    else if (playbackStarted && room != null) Invite(m, room, m.FollowPrimary);
                 }
                 Schedule();
             }
@@ -246,15 +252,27 @@ namespace Emby.Plugins.WatchTogether
 
         private void TryBind(Room room, Member member, long now)
         {
-            bool Eligible(Member m) => m.RoomId == room.Id && m.Sample?.PositionMs != null &&
-                !string.IsNullOrWhiteSpace(m.Sample.ItemId) && m.Sample.Phase != "idle" &&
-                !string.IsNullOrEmpty(m.Sample.PlaybackId) && m.Socket.State == WebSocketState.Open &&
-                now - m.SampleAt < LeaseMs;
-            if (!Eligible(member)) return;
-            var peers = _connections.Values.Where(m => Eligible(m) && !Same(member.User, m.User)).ToArray();
-            if (peers.Length != 1) return;
-            var host = Same(room.PrimaryUserId, member.User) ? member : peers[0];
-            var peer = host == member ? peers[0] : member;
+            // Decide from the entire room, independently of which device sent the last report.
+            Member host = null, peer = null;
+            foreach (var m in _connections.Values)
+            {
+                if (m.RoomId != room.Id || m.Socket.State != WebSocketState.Open || m.BindUntil <= now) continue;
+                // Give other invited devices one handshake window to identify an ambiguous pair.
+                if (m.Sample == null && now - m.LastSeen < FirstReportWindowMs) return;
+                if (m.Sample?.PositionMs == null || string.IsNullOrWhiteSpace(m.Sample.ItemId) ||
+                    m.Sample.Phase == "idle" || string.IsNullOrEmpty(m.Sample.PlaybackId) || now - m.SampleAt >= LeaseMs) continue;
+                if (Same(room.PrimaryUserId, m.User))
+                {
+                    if (host != null) return;
+                    host = m;
+                }
+                else
+                {
+                    if (peer != null) return;
+                    peer = m;
+                }
+            }
+            if (host == null || peer == null) return;
             bool different = !Same(host.Sample.ItemId, peer.Sample.ItemId) ||
                 !Same(host.Sample.MediaSourceId ?? "", peer.Sample.MediaSourceId ?? "");
             if (different && !peer.FollowPrimary) return;

@@ -75,7 +75,19 @@ foreach ($primary in 'PC','ETLP') {
                     'select' { Assert-PlaybackPair 'ep4' 0 }
                 }
             }
-            Write-Output "$primary -> $peer PASS (bind, peer seek, rapid selection, hold release)"
+            # Freeze the virtual clock so the only pause comes from the buffer hold.
+            foreach ($op in 'play','wait','recover') {
+                Step-PlaybackProbe $clients[1] $op
+                for ($i = 0; $i -lt 4; $i++) {
+                    foreach ($c in $clients) { Step-PlaybackProbe $c }
+                }
+                $waiting = $op -eq 'wait'
+                if ($clients[1].reply.paused -or $clients[0].reply.paused -ne $waiting -or
+                    ($room.B.Last.Hold -eq 'buffering') -ne $waiting -or !$room.Sync.IsRoomRealtimeActive($room.Room.Id)) {
+                    throw "$primary/$peer unexpected playback during $op"
+                }
+            }
+            Write-Output "$primary -> $peer PASS (bind, peer seek, rapid selection, buffer hold and recovery)"
         } finally {
             foreach ($probe in $clients) {
                 $probe.child.StandardInput.Close()

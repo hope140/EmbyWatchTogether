@@ -30,6 +30,12 @@ with redirect_stdout(sys.stderr):
         if m['op'] == 'seek':
             mpv.position = m['position'] / 1000
             c.on_local_snapshot(mpv.snapshot())
+        if m['op'] in ('play', 'wait', 'recover'):
+            if m['op'] == 'play':
+                mpv.paused = False
+            else:
+                mpv.buffering = m['op'] == 'wait'
+            c.on_local_snapshot(mpv.snapshot())
         if m['op'] == 'select':
             for item in m['items']:
                 mpv.media_title = item + '.mkv'

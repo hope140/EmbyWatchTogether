@@ -353,7 +353,7 @@ namespace Emby.Plugins.WatchTogether
         }
 
         private void OnPlaybackStart(object sender, EventArgs e) =>
-            OnSessionChange((e as PlaybackProgressEventArgs)?.Session, allowEmptyUserId: false);
+            OnSessionChange((e as PlaybackProgressEventArgs)?.Session, allowEmptyUserId: false, playbackStarted: true);
 
         private void OnPlaybackStopped(object sender, PlaybackStopEventArgs e) =>
             OnSessionChange(e?.Session, allowEmptyUserId: false);
@@ -367,12 +367,12 @@ namespace Emby.Plugins.WatchTogether
         private void OnCapabilitiesChanged(object sender, SessionEventArgs e) =>
             OnSessionChange(e?.SessionInfo, allowEmptyUserId: false);
 
-        private void OnSessionChange(SessionInfo session, bool allowEmptyUserId)
+        private void OnSessionChange(SessionInfo session, bool allowEmptyUserId, bool playbackStarted = false)
         {
             var rooms = _rooms;
             if (rooms == null || rooms.RoomCount == 0) return;
             if (string.IsNullOrWhiteSpace(session?.UserId) ? allowEmptyUserId : rooms.IsUserInAnyJoinedRoom(session.UserId))
-                _realtimeSync?.Wake(session?.UserId);
+                _realtimeSync?.Wake(session?.UserId, playbackStarted);
         }
     }
 }

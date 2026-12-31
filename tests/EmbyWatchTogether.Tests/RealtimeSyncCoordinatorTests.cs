@@ -178,6 +178,102 @@ namespace Emby.Plugins.WatchTogether.Tests
         }
 
         [Fact]
+        public async Task LatePlaybackStartRenewsBothInvitesWithoutDisturbingActivePlayback()
+        {
+            using var p = new Pair();
+            await p.Register(p.A);
+            await p.Register(p.B);
+            await p.Report(p.A, 120000, true);
+            var oldA = p.A.Last.InviteId;
+            var oldB = p.B.Last.InviteId;
+            p.Now += 22000;
+            p.Sync.Wake(p.B.UserId, playbackStarted: true);
+            await p.Sync.FlushAsync();
+            Assert.NotEqual(oldA, p.A.Last.InviteId);
+            Assert.NotEqual(oldB, p.B.Last.InviteId);
+            await p.Report(p.A, 120000, true);
+            p.Now += 5000;
+            p.Sync.Sweep();
+            await p.Sync.FlushAsync();
+            await p.Report(p.B, 0, false);
+            Assert.True(p.Sync.IsRoomRealtimeActive(p.Room.Id));
+            var epoch = p.B.Last.Epoch;
+            p.Sync.Wake(p.B.UserId, playbackStarted: true);
+            await p.Sync.FlushAsync();
+            Assert.Equal(epoch, p.B.Last.Epoch);
+        }
+
+        [Theory]
+        [InlineData(true, false)]
+        [InlineData(false, false)]
+        [InlineData(true, true)]
+        [InlineData(false, true)]
+        public async Task AmbiguousDevicesNeverBindBasedOnReportOrder(bool primary, bool secondReportsLast)
+        {
+            using var p = new Pair();
+            var first = primary ? p.A : p.B;
+            var peer = primary ? p.B : p.A;
+            var second = new FakeSocket(first.UserGuid, "other");
+            await p.Register(first);
+            await p.Register(second);
+            await p.Register(peer);
+            await p.Report(first, 120000, true);
+            if (!secondReportsLast) await p.Report(second, 120000, true);
+            await p.Report(peer, 120000, true);
+            Assert.False(p.Sync.IsRoomRealtimeActive(p.Room.Id));
+            p.Now += 200;
+            if (secondReportsLast) await p.Report(second, 120000, true);
+            await p.Report(first, 120000, true);
+            Assert.False(p.Sync.IsRoomRealtimeActive(p.Room.Id));
+            Assert.Equal("bind", second.Last.Mode);
+            second.Close();
+            await p.Report(peer, 120000, true);
+            Assert.True(p.Sync.IsRoomRealtimeActive(p.Room.Id));
+        }
+
+        [Fact]
+        public async Task OrdinaryWakeDoesNotRenewAndExpiredInvitationCannotBind()
+        {
+            using var p = new Pair();
+            await p.Register(p.A);
+            await p.Register(p.B);
+            var first = p.A.Last.InviteId;
+            p.Now += 22000;
+            p.Sync.Wake(p.B.UserId);
+            await p.Sync.FlushAsync();
+            Assert.Equal(first, p.A.Last.InviteId);
+            p.Now += 3000;
+            p.Sync.Sweep();
+            await p.Sync.FlushAsync();
+            Assert.Equal("dormant", p.A.Last.Mode);
+            Assert.Equal("dormant", p.B.Last.Mode);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task IdleOrSilentExtraDeviceDoesNotBlockAnUnambiguousPair(bool idle)
+        {
+            using var p = new Pair();
+            var extra = new FakeSocket(p.A.UserGuid, "other");
+            await p.Register(p.A);
+            await p.Register(extra);
+            await p.Register(p.B);
+            await p.Report(p.A, 120000, true);
+            await p.Report(p.B, 0, false);
+            Assert.False(p.Sync.IsRoomRealtimeActive(p.Room.Id));
+            if (idle) await p.Report(extra, 0, false, phase: "idle");
+            else
+            {
+                p.Now += 3100;
+                await p.Report(p.A, 120000, true);
+            }
+            Assert.True(p.Sync.IsRoomRealtimeActive(p.Room.Id));
+            Assert.True(p.A.Last.IsPrimary);
+            Assert.Equal("dormant", extra.Last.Mode);
+        }
+
+        [Fact]
         public async Task SharedWireFixtureAndMembershipWake()
         {
             using var p = new Pair(false);
