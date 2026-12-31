@@ -591,6 +591,39 @@ namespace Emby.Plugins.WatchTogether.Tests
             }
         }
 
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task CalibrationPreservesTheLastActionOriginWhileANewSeekChangesIt(bool primary)
+        {
+            using var p = new Pair();
+            await p.Join();
+            var actor = primary ? p.A : p.B;
+            await p.Intent(actor, "play");
+            var played = p.A.Last;
+            Assert.Equal(primary ? "primary" : "peer", played.Origin.Member);
+            Assert.Equal(actor.Seq, played.Origin.Seq);
+            await p.Report(p.A, 120000, false);
+            await p.Report(p.B, 120000, false);
+            for (int i = 1; i <= 2; i++)
+            {
+                p.Now += 2500;
+                await p.Report(p.A, 120465 + 2500 * i, false);
+            }
+            foreach (var target in new[] { p.A.Last, p.B.Last })
+            {
+                Assert.Equal(played.Rev + 1, target.Rev);
+                Assert.Equal(played.MediaRev, target.MediaRev);
+                Assert.Equal(played.Origin.Member, target.Origin.Member);
+                Assert.Equal(played.Origin.Seq, target.Origin.Seq);
+                Assert.Equal(125465, target.AnchorMs);
+            }
+            await p.Intent(actor, "seek", 125930);
+            Assert.True(p.B.Last.Origin.Seq > played.Origin.Seq);
+            Assert.Equal(actor.Seq, p.B.Last.Origin.Seq);
+            Assert.Equal(125930, p.B.Last.AnchorMs);
+        }
+
         [Fact]
         public async Task ADelayedPrimaryStillCalibratesARealDriftAtTheSamplingTime()
         {
