@@ -585,6 +585,23 @@ namespace Emby.Plugins.WatchTogether.Tests
         }
 
         [Fact]
+        public async Task DriftWithinTheClockEstimateUncertaintyDoesNotReissueATarget()
+        {
+            using var p = new Pair();
+            await p.Join(false);
+            p.Now += 400;
+            for (int n = 0; n < 5; n++)
+            {
+                // Each estimate has a +/-200ms margin. The observed 80ms primary
+                // error does not justify shifting the entire room timeline.
+                await p.Report(p.B, 120380 + 2500 * n, false, clientSendMs: 400000 + 2500 * n);
+                await p.Report(p.A, 120120 + 2500 * n, false, clientSendMs: 900000 + 2500 * n);
+                Assert.Equal(1, p.A.Last.Rev);
+                p.Now += 2500;
+            }
+        }
+
+        [Fact]
         public async Task ATemporaryLossOfReadinessBreaksTheCalibrationSequence()
         {
             using var p = new Pair();

@@ -25,7 +25,12 @@ namespace Emby.Plugins.WatchTogether
         {
             private long _rev, _firstSend;
             private long _lower = long.MinValue, _upper = long.MaxValue;
-            public bool CanCalibrate { get; private set; }
+            private long? _window;
+
+            // The midpoint has an uncertainty of half the remaining interval.
+            // Smaller differences can be just network asymmetry, not drift.
+            public bool Supports(long drift, double rate) => _window.HasValue &&
+                Math.Abs(drift) * 2d >= _window.Value * rate;
 
             public void Sent(long rev, long now)
             {
@@ -37,7 +42,7 @@ namespace Emby.Plugins.WatchTogether
             public long SampleTime(SyncInput report, long now)
             {
                 long observed = now - report.SampleAgeMs;
-                CanCalibrate = false;
+                _window = null;
                 if (_rev == 0 || report.ReceivedRev != _rev || !report.ClientSendMs.HasValue) return observed;
                 long client = report.ClientSendMs.Value;
                 if (client < 0 || client > 9_007_199_254_740_991L) return observed;
@@ -57,7 +62,7 @@ namespace Emby.Plugins.WatchTogether
                 // cannot separate application startup from network transit.
                 long width = _upper - _lower;
                 if (width > ReportPeriodMs) return observed;
-                CanCalibrate = width <= 1000;
+                if (width <= 1000) _window = width;
                 long transit = to - (_lower + width / 2);
                 return Math.Max(now - LeaseMs, observed - transit);
             }
@@ -170,10 +175,11 @@ namespace Emby.Plugins.WatchTogether
                 // Each player can be inside the 200 ms deadband while their
                 // actual separation is noticeable. Compare at the sample times.
                 var peer = Members[1];
-                if (!Playing(peer) || !Primary.Clock.CanCalibrate || !peer.Clock.CanCalibrate ||
+                if (!Playing(peer) || !Primary.Sample.ClientSendMs.HasValue ||
                     Math.Abs(Primary.SampleAt - peer.SampleAt) > 2 * ReportPeriodMs) return false;
                 long other = peer.Sample.PositionMs.Value - Position(peer.SampleAt);
-                return Math.Abs(other) <= DriftDeadbandMs && Math.Abs(primaryDrift - other) > 250;
+                return Math.Abs(other) <= DriftDeadbandMs && peer.Clock.Supports(other, Rate) &&
+                    Math.Abs(primaryDrift - other) > 250;
             }
 
             // Reported position is evidence only. A loading player can legitimately report zero.
@@ -182,11 +188,11 @@ namespace Emby.Plugins.WatchTogether
                 var s = who.Sample;
                 // Only two independent, continuous observations can calibrate the stable host clock.
                 // A large discontinuity requires an explicit seek, never an inferred change of authority.
-                if (who == Primary && Deadline == 0 && !Frozen && Playing(who) &&
-                    (!s.ClientSendMs.HasValue || who.Clock.CanCalibrate))
+                if (who == Primary && Deadline == 0 && !Frozen && Playing(who))
                 {
                     long drift = s.PositionMs.Value - Position(who.SampleAt);
                     bool usable = Math.Abs(drift) <= ConfirmationMs &&
+                        (!s.ClientSendMs.HasValue || who.Clock.Supports(drift, Rate)) &&
                         (Math.Abs(drift) > DriftDeadbandMs || OppositeErrors(drift));
                     if (usable && _previousDrift * drift > 0 && who.SampleAt - _previousSample >= 1000 &&
                         Math.Abs(_previousDrift - drift) <= 350)
