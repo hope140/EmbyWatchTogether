@@ -294,6 +294,54 @@ namespace Emby.Plugins.WatchTogether.Tests
         }
 
         [Fact]
+        public async Task StableReportReadsTheAuthenticatedUserOnce()
+        {
+            using var p = new Pair();
+            await p.Join();
+            p.A.Mock.Invocations.Clear();
+            await p.Report(p.A, 120000, true);
+            p.A.Mock.VerifyGet(c => c.User, Times.Once);
+            Assert.Equal(p.A.Seq, p.A.Last.EchoReportSeq);
+        }
+
+        [Fact]
+        public async Task RenewingOnePairDoesNotExtendAnotherInvitationOrExpireThePairEarly()
+        {
+            using var p = new Pair();
+            await p.Join();
+            var a = new FakeSocket(Guid.NewGuid(), "waiting-a");
+            var b = new FakeSocket(Guid.NewGuid(), "waiting-b");
+            p.Rooms.CreateSelfServiceRoom("srv", "", "waiting", a.UserId, b.UserId, DateTimeOffset.UtcNow);
+            await p.Register(a);
+            await p.Register(b);
+            var start = p.Now;
+            foreach (var elapsed in new[] { 12000, 15000, 24000 })
+            {
+                p.Now = start + elapsed;
+                await p.Report(p.A, 120000, true);
+                await p.Report(p.B, 120000, true);
+                p.Sync.Sweep();
+                await p.Sync.FlushAsync();
+                Assert.True(p.Sync.IsRoomRealtimeActive(p.Room.Id));
+                Assert.Equal("bind", b.Last.Mode);
+            }
+            p.Now = start + 25000;
+            p.Sync.Sweep();
+            await p.Sync.FlushAsync();
+            Assert.Equal("dormant", a.Last.Mode);
+            Assert.Equal("dormant", b.Last.Mode);
+            Assert.True(p.Sync.IsRoomRealtimeActive(p.Room.Id));
+            p.Now = start + 38999;
+            await p.Report(p.A, 120000, true);
+            Assert.True(p.Sync.IsRoomRealtimeActive(p.Room.Id));
+            p.Now++;
+            p.Sync.Sweep();
+            await p.Sync.FlushAsync();
+            Assert.Equal("lease_expired", p.A.Last.Reason);
+            Assert.False(p.Sync.IsRoomRealtimeActive(p.Room.Id));
+        }
+
+        [Fact]
         public async Task OrdinaryWakeDoesNotRenewAndExpiredInvitationCannotBind()
         {
             using var p = new Pair();

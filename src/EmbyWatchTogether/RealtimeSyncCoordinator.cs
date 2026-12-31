@@ -179,7 +179,8 @@ namespace Emby.Plugins.WatchTogether
         public Task ProcessMessageAsync(WebSocketMessageInfo message)
         {
             var socket = message?.Connection;
-            if (socket?.User == null || socket.User.Id == Guid.Empty || socket.State != WebSocketState.Open ||
+            var userId = socket?.User?.Id ?? Guid.Empty;
+            if (userId == Guid.Empty || socket.State != WebSocketState.Open ||
                 string.IsNullOrWhiteSpace(message.Data) || message.Data.Length > RealtimeSyncProtocol.MaxPayloadChars ||
                 (!string.IsNullOrEmpty(message.ServerId) && !Same(message.ServerId, _server()))) return Task.CompletedTask;
             const string prefix = RealtimeSyncProtocol.Prefix;
@@ -193,26 +194,34 @@ namespace Emby.Plugins.WatchTogether
                 input.PositionMs < 0 || input.PositionMs > 31536000000L || input.SampleAgeMs < 0 ||
                 input.SampleAgeMs > LeaseMs || input.ItemId?.Length > 128 || input.MediaSourceId?.Length > 128 ||
                 input.PlaybackId?.Length > 128) return Task.CompletedTask;
-            var user = socket.User.Id.ToString("N");
+            var user = userId.ToString("N");
             lock (_gate)
             {
                 if (_disposed) return Task.CompletedTask;
-                if (register) Register(socket, user, input);
+                if (register)
+                {
+                    Register(socket, user, input);
+                    Schedule();
+                }
                 else if (_connections.TryGetValue(socket.Id, out var m) && m.Socket == socket && Same(m.User, user) &&
                     m.RoomId != null && Same(m.RoomId, input.RoomId) && m.Invite == input.InviteId && input.Seq > m.Seq)
                 {
                     var room = _rooms.GetRoom(m.RoomId);
-                    if (ValidRoom(room) && room.IsJoined(user)) Receive(room, m, input, report);
+                    if (!ValidRoom(room) || !room.IsJoined(user)) return Task.CompletedTask;
+                    _active.TryGetValue(room.Id, out var timeline);
+                    long before = timeline?.NextCheck ?? long.MaxValue;
+                    Receive(room, timeline, m, input, report);
+                    // A renewal may move the deadline later. The armed timer can
+                    // safely wake early and recheck leases, including other rooms.
+                    if (timeline == null || m.RoomId == null || timeline.NextCheck < before) Schedule();
                 }
-                Schedule();
             }
             return Task.CompletedTask;
         }
 
-        private void Receive(Room room, Member m, SyncInput input, bool report)
+        private void Receive(Room room, Timeline t, Member m, SyncInput input, bool report)
         {
             long now = _now();
-            _active.TryGetValue(room.Id, out var t);
             if (t != null && !t.Members.Contains(m)) return;
             if (t != null && input.Epoch != t.Epoch)
             {
@@ -387,7 +396,7 @@ namespace Emby.Plugins.WatchTogether
 
         private bool Expire(Timeline t, long now)
         {
-            string reason = t.Members.Any(m => now - m.LastSeen >= LeaseMs) ? "lease_expired" :
+            string reason = now >= t.LeaseDeadline ? "lease_expired" :
                 t.SwitchDeadline > 0 && now >= t.SwitchDeadline ? "load_timeout" :
                 t.Deadline > 0 && now >= t.Deadline ? (t.Hold.Length == 0 ? "alignment_timeout" : t.Hold + "_timeout") : null;
             if (reason == null) return false;
@@ -402,12 +411,7 @@ namespace Emby.Plugins.WatchTogether
             long next = long.MaxValue;
             foreach (var m in _connections.Values)
                 if (m.BindUntil > 0) next = Math.Min(next, m.BindUntil);
-            foreach (var t in _active.Values)
-            {
-                if (t.SwitchDeadline > 0) next = Math.Min(next, t.SwitchDeadline);
-                if (t.Deadline > 0) next = Math.Min(next, t.Deadline);
-                foreach (var m in t.Members) next = Math.Min(next, m.LastSeen + LeaseMs);
-            }
+            foreach (var t in _active.Values) next = Math.Min(next, t.NextCheck);
             _expiry.Change(next == long.MaxValue ? Timeout.Infinite : (int)Math.Max(1, next - _now()), Timeout.Infinite);
         }
 

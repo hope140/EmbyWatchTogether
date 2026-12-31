@@ -90,6 +90,17 @@ namespace Emby.Plugins.WatchTogether
             private long _selectedFrom;
             public string Completion = "播放进度已对齐";
             public Member Primary => Members[0];
+            public long LeaseDeadline => Math.Min(Primary.LastSeen, Members[1].LastSeen) + LeaseMs;
+            public long NextCheck
+            {
+                get
+                {
+                    long due = LeaseDeadline;
+                    if (Deadline > 0) due = Math.Min(due, Deadline);
+                    if (SwitchDeadline > 0) due = Math.Min(due, SwitchDeadline);
+                    return due;
+                }
+            }
 
             public Timeline(Room room, Member primary, Member peer, long now)
             {
