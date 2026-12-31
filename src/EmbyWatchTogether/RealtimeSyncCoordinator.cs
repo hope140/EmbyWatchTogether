@@ -467,7 +467,10 @@ namespace Emby.Plugins.WatchTogether
                         Primary = m == t.Primary, ReceivedRev = m.Sample.ReceivedRev, AppliedRev = m.Confirmed,
                         Phase = m.Sample.Phase, Buffering = m.Sample.Buffering,
                         SampleAgeMs = Math.Max(0, now - m.SampleAt),
-                        DriftMs = t.IsCurrent(m) ? m.Sample.PositionMs - t.Position(m.SampleAt) : null
+                        // A seek or clock calibration can move the anchor past
+                        // the last observation, even when the media is unchanged.
+                        DriftMs = t.IsCurrent(m) && m.Sample.ReceivedRev == t.Rev && m.SampleAt >= t.At
+                            ? m.Sample.PositionMs - t.Position(m.SampleAt) : null
                     }).ToArray()
                 };
             }

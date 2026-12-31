@@ -769,6 +769,46 @@ namespace Emby.Plugins.WatchTogether.Tests
         }
 
         [Fact]
+        public async Task DriftRequiresASampleFromTheCurrentTimeline()
+        {
+            using var p = new Pair();
+            await p.Join(false);
+            await p.Report(p.A, 120000, false);
+            await p.Report(p.B, 120000, false);
+            p.Now += 2500;
+            await p.Report(p.A, 122965, false);
+            p.Now += 2500;
+            await p.Report(p.A, 125465, false);
+            Assert.Equal(2, p.A.Last.Rev);
+            RealtimeObservation Peer() => p.Sync.Describe(p.Room.Id).Members.Single(m => !m.Primary);
+            Assert.Equal(5000, Peer().SampleAgeMs);
+            Assert.Null(Peer().DriftMs);
+
+            // The client has received the new target but its cached position
+            // predates the anchor. Do not subtract it from the new timeline.
+            p.Now += 100;
+            await p.Report(p.B, 124800, false, applied: 1, sampleAgeMs: 300);
+            Assert.Equal(2, Peer().ReceivedRev);
+            Assert.Null(Peer().DriftMs);
+            p.Now += 400;
+            await p.Report(p.B, 121465, false, applied: 1);
+            Assert.Equal(-4500, Peer().DriftMs);
+        }
+
+        [Fact]
+        public async Task ASeekInTheSameMillisecondDoesNotReuseThePreviousDrift()
+        {
+            using var p = new Pair();
+            await p.Join();
+            await p.Report(p.A, 120000, true);
+            await p.Report(p.B, 120000, true);
+            await p.Intent(p.A, "seek", 45000);
+            Assert.All(p.Sync.Describe(p.Room.Id).Members, m => Assert.Null(m.DriftMs));
+            await p.Report(p.B, 45050, true);
+            Assert.Equal(50, p.Sync.Describe(p.Room.Id).Members.Single(m => !m.Primary).DriftMs);
+        }
+
+        [Fact]
         public async Task AuthoritativeClockOnlyFollowsTwoIndependentStablePrimarySamples()
         {
             using var p = new Pair();
