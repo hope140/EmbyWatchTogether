@@ -27,10 +27,13 @@ function load(id) {
 }
 readline.createInterface({input: process.stdin}).on('line', line => {
   const m = JSON.parse(line);
+  if (!snapshot.isPaused && !snapshot.isBuffering) {
+    snapshot.positionMs += (m.now - now) * snapshot.playbackRate;
+  }
   now = m.now;
   if (m.op === 'open') { c.onPlaybackStart(snapshot); c.onWebSocketOpen(); }
   if (m.op === 'seek') snapshot.positionMs = m.position;
-  if (m.op === 'play') snapshot.isPaused = false;
+  if (m.op === 'play' || m.op === 'pause') snapshot.isPaused = m.op === 'pause';
   if (m.op === 'wait' || m.op === 'recover') snapshot.isBuffering = m.op === 'wait';
   if (m.op === 'select') for (const item of m.items) load(item);
   for (const f of m.frames) c.handleWebSocketMessage(f);

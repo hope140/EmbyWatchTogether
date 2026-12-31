@@ -24,23 +24,23 @@ with redirect_stdout(sys.stderr):
                               get_snapshot=mpv.snapshot, send_ws_message=lambda f, **kw: sent.append(f) or True)
     for line in sys.stdin:
         m = json.loads(line)
+        if not mpv.paused and not mpv.buffering:
+            mpv.position += (m['now'] / 1000 - now) * mpv.speed
         now = m['now'] / 1000
         if m['op'] == 'open':
             c.on_ws_connected(generation=1)
         if m['op'] == 'seek':
             mpv.position = m['position'] / 1000
-            c.on_local_snapshot(mpv.snapshot())
-        if m['op'] in ('play', 'wait', 'recover'):
-            if m['op'] == 'play':
-                mpv.paused = False
-            else:
-                mpv.buffering = m['op'] == 'wait'
-            c.on_local_snapshot(mpv.snapshot())
+        if m['op'] in ('play', 'pause'):
+            mpv.paused = m['op'] == 'pause'
+        if m['op'] in ('wait', 'recover'):
+            mpv.buffering = m['op'] == 'wait'
         if m['op'] == 'select':
             for item in m['items']:
                 mpv.media_title = item + '.mkv'
                 mpv.position = 0
                 c.on_item_changed(item, 'ms1', snapshot=mpv.snapshot())
+        c.on_local_snapshot(mpv.snapshot())
         for f in m['frames']:
             c.offer_message(f['MessageType'], f['Data'], generation=1)
         c.pump()
