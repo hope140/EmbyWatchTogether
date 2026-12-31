@@ -11,10 +11,57 @@ namespace Emby.Plugins.WatchTogether
         private const long BufferMs = 20000;
         private const long SwitchMs = 60000;
         private const int ConfirmationMs = 2000;
+        private const int ReportPeriodMs = 2500;
+        private const int DriftDeadbandMs = 200;
 
         private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
         private static bool ValidRate(double rate) => rate >= 0.25 && rate <= 4;
         private static string NewId() => Guid.NewGuid().ToString("N");
+
+        // A report acknowledging a revision was sent between the first send
+        // of that revision and the arrival of the report. Intersect these
+        // bounds per device, without assuming a shared monotonic time origin.
+        private sealed class ReportClock
+        {
+            private long _rev, _firstSend;
+            private long _lower = long.MinValue, _upper = long.MaxValue;
+            public bool CanCalibrate { get; private set; }
+
+            public void Sent(long rev, long now)
+            {
+                if (_rev == rev) return; // Heartbeat echoes are not new targets.
+                _rev = rev;
+                _firstSend = now;
+            }
+
+            public long SampleTime(SyncInput report, long now)
+            {
+                long observed = now - report.SampleAgeMs;
+                CanCalibrate = false;
+                if (_rev == 0 || report.ReceivedRev != _rev || !report.ClientSendMs.HasValue) return observed;
+                long client = report.ClientSendMs.Value;
+                if (client < 0 || client > 9_007_199_254_740_991L) return observed;
+                long from = _firstSend - client, to = now - client;
+                if (from > _upper || to < _lower)
+                {
+                    _lower = from;
+                    _upper = to;
+                }
+                else
+                {
+                    _lower = Math.Max(_lower, from);
+                    _upper = Math.Min(_upper, to);
+                }
+                // A wide interval may explain a late acknowledgement, but it
+                // cannot authorize a new anchor. Beyond one report period we
+                // cannot separate application startup from network transit.
+                long width = _upper - _lower;
+                if (width > ReportPeriodMs) return observed;
+                CanCalibrate = width <= 1000;
+                long transit = to - (_lower + width / 2);
+                return Math.Max(now - LeaseMs, observed - transit);
+            }
+        }
 
         // One timeline per binding. The media revision changes only on selection.
         // A seek during loading replaces the position, not the loading deadline.
@@ -115,17 +162,32 @@ namespace Emby.Plugins.WatchTogether
                 return true;
             }
 
+            private bool Playing(Member m) => IsCurrent(m) && m.Sample.AppliedRev == Rev &&
+                m.Sample.Phase == "ready" && m.Sample.PositionMs.HasValue && !m.Sample.Buffering && !m.Sample.Paused;
+
+            private bool OppositeErrors(long primaryDrift)
+            {
+                // Each player can be inside the 200 ms deadband while their
+                // actual separation is noticeable. Compare at the sample times.
+                var peer = Members[1];
+                if (!Playing(peer) || !Primary.Clock.CanCalibrate || !peer.Clock.CanCalibrate ||
+                    Math.Abs(Primary.SampleAt - peer.SampleAt) > 2 * ReportPeriodMs) return false;
+                long other = peer.Sample.PositionMs.Value - Position(peer.SampleAt);
+                return Math.Abs(other) <= DriftDeadbandMs && Math.Abs(primaryDrift - other) > 250;
+            }
+
             // Reported position is evidence only. A loading player can legitimately report zero.
             public bool Observe(Member who, long now)
             {
                 var s = who.Sample;
                 // Only two independent, continuous observations can calibrate the stable host clock.
                 // A large discontinuity requires an explicit seek, never an inferred change of authority.
-                if (who == Primary && Deadline == 0 && !Frozen && IsCurrent(who) && !s.Buffering &&
-                    !s.Paused && s.Phase == "ready" && s.AppliedRev == Rev && s.PositionMs.HasValue)
+                if (who == Primary && Deadline == 0 && !Frozen && Playing(who) &&
+                    (!s.ClientSendMs.HasValue || who.Clock.CanCalibrate))
                 {
                     long drift = s.PositionMs.Value - Position(who.SampleAt);
-                    bool usable = Math.Abs(drift) > 200 && Math.Abs(drift) <= 2000;
+                    bool usable = Math.Abs(drift) <= ConfirmationMs &&
+                        (Math.Abs(drift) > DriftDeadbandMs || OppositeErrors(drift));
                     if (usable && _previousDrift * drift > 0 && who.SampleAt - _previousSample >= 1000 &&
                         Math.Abs(_previousDrift - drift) <= 350)
                     {
@@ -139,6 +201,7 @@ namespace Emby.Plugins.WatchTogether
                     _previousDrift = usable ? drift : 0;
                     _previousSample = who.SampleAt;
                 }
+                else if (who == Primary) _previousDrift = 0;
                 if (IsCurrent(who) && s.AppliedRev == Rev && s.Phase == "ready" && s.PositionMs.HasValue &&
                     s.Paused == Frozen && Math.Abs(s.PositionMs.Value - Position(who.SampleAt)) <= ConfirmationMs)
                 {

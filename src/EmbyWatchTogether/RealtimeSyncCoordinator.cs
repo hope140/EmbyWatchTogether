@@ -26,6 +26,7 @@ namespace Emby.Plugins.WatchTogether
             public Task Sending = Task.CompletedTask;
             public bool Draining;
             public bool FollowPrimary;
+            public ReportClock Clock;
         }
 
         private readonly object _gate = new object();
@@ -85,6 +86,7 @@ namespace Emby.Plugins.WatchTogether
             m.LastSeen = _now();
             m.BindUntil = room == null ? 0 : m.LastSeen + LoadMs;
             m.Sample = null;
+            m.Clock = null;
             m.Seq = m.Accepted = m.Confirmed = m.AlignedMedia = 0;
             Queue(m, "Invite", new SyncOutput
             {
@@ -261,7 +263,7 @@ namespace Emby.Plugins.WatchTogether
                 return;
             }
             m.Sample = input;
-            m.SampleAt = now - input.SampleAgeMs;
+            m.SampleAt = m.Clock?.SampleTime(input, now) ?? now - input.SampleAgeMs;
             if (t == null)
             {
                 TryBind(room, m, now);
@@ -321,6 +323,7 @@ namespace Emby.Plugins.WatchTogether
                 (host.Sample.BaseRate != 1 && (!host.Sample.CanSetRate || !peer.Sample.CanSetRate))) return;
             var t = new Timeline(room, host, peer, now);
             if (different) t.Hold = "resync";
+            foreach (var m in t.Members) m.Clock = new ReportClock();
             host.BindUntil = peer.BindUntil = 0;
             _active.Add(room.Id, t);
             foreach (var other in _connections.Values.Where(x => x.RoomId == room.Id && !t.Members.Contains(x)).ToArray())
@@ -365,6 +368,7 @@ namespace Emby.Plugins.WatchTogether
                 m.RoomId = m.Invite = null;
                 m.BindUntil = 0;
                 m.Sample = null;
+                m.Clock = null;
             }
             if (reason == "playback_stopped" && _notifyStop)
                 Notice(t, "对方已停止播放", stopped, closing: true);
@@ -427,7 +431,7 @@ namespace Emby.Plugins.WatchTogether
             {
                 if (!_active.TryGetValue(room.Id, out var t) || room != t.Room || !ValidRoom(room)) return null;
                 var now = _now();
-                long validFor = 2500;
+                long validFor = ReportPeriodMs;
                 foreach (var m in t.Members)
                 {
                     if (!t.IsCurrent(m) || m.AlignedMedia != t.MediaRev || m.Sample.Phase != "ready" ||

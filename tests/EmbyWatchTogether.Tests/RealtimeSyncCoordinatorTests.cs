@@ -160,12 +160,13 @@ namespace Emby.Plugins.WatchTogether.Tests
                 Assert.True(Sync.IsRoomRealtimeActive(Room.Id));
             }
             public Task Report(FakeSocket m, long position, bool pause, bool buffer = false, string phase = "ready",
-                long? applied = null, string item = null, string epoch = null) =>
+                long? applied = null, string item = null, string epoch = null, long? clientSendMs = null, long sampleAgeMs = 0) =>
                 Wire(m, "Report", JsonSerializer.Serialize(new {
                     version = 2, roomId = Room.Id, inviteId = m.Last.InviteId, epoch = epoch ?? m.Last.Epoch ?? "",
                     seq = ++m.Seq, mediaRev = m.Last.MediaRev, receivedRev = m.Last.Rev, appliedRev = applied ?? m.Last.Rev,
                     itemId = item ?? m.Last.ItemId ?? "ep1", mediaSourceId = "ms1", playbackId = "p-" + m.DeviceId,
-                    positionMs = position, paused = pause, buffering = buffer, phase, baseRate = 1, canSetRate = true
+                    positionMs = position, paused = pause, buffering = buffer, phase, baseRate = 1, canSetRate = true,
+                    clientSendMs, sampleAgeMs
                 }));
             public Task Intent(FakeSocket m, string action, long position = 0, string item = "ep1",
                 long? media = null, long? seq = null, double rate = 1, string reason = "") =>
@@ -492,6 +493,161 @@ namespace Emby.Plugins.WatchTogether.Tests
             await p.Report(p.B, 180000, true, false);
             Assert.Equal("", p.A.Last.Hold);
             Assert.Equal("pause", p.A.Last.Intent);
+        }
+
+        [Fact]
+        public async Task ASlowLinkCannotRepeatedlyPullBothClocksBack()
+        {
+            using var p = new Pair();
+            await p.Join(false);
+            long activation = p.Now;
+            // The first receipt follows a 450 ms journey in each direction.
+            // Neither client clock shares the server's monotonic origin.
+            p.Now += 900;
+            for (int i = 0; i < 25; i++)
+            {
+                var age = i % 2 == 0 ? 0 : 130;
+                var sentAt = p.Now - 450;
+                var position = 120000 + sentAt - activation - age;
+                await p.Report(p.A, position, false, clientSendMs: sentAt + 7200000, sampleAgeMs: age);
+                await p.Report(p.B, position, false, clientSendMs: sentAt - 9000, sampleAgeMs: age);
+                Assert.Equal(1, p.A.Last.Rev);
+                Assert.Equal(1, p.B.Last.Rev);
+                var status = p.Sync.Describe(p.Room.Id);
+                Assert.Equal(120000 + p.Now - activation, status.PositionMs);
+                Assert.All(status.Members, member => Assert.Equal(0L, member.DriftMs));
+                p.Now += 2500;
+            }
+        }
+
+        [Theory]
+        [InlineData(700)]
+        [InlineData(800)]
+        [InlineData(1100)]
+        public async Task SlowFirstAcknowledgementCannotAuthorizeAClockRollback(int delay)
+        {
+            using var p = new Pair();
+            await p.Join(false);
+            // A client without a trustworthy clock starts at the anchor as it
+            // receives it. A high-latency path must not cause repeated seeks.
+            p.Now += 2 * delay;
+            for (int i = 0; i < 12; i++)
+            {
+                await p.Report(p.A, 120000 + i * 2500, false, clientSendMs: 300000 + 2500 * i);
+                await p.Report(p.B, 120000 + i * 2500, false, clientSendMs: 200000 + 2500 * i);
+                Assert.True(p.Sync.IsRoomRealtimeActive(p.Room.Id));
+                Assert.Equal(1, p.A.Last.Rev);
+                p.Now += 2500;
+            }
+        }
+
+        [Fact]
+        public async Task ADelayedPrimaryStillCalibratesARealDriftAtTheSamplingTime()
+        {
+            using var p = new Pair();
+            await p.Join(false);
+            p.Now += 900;
+            await p.Report(p.A, 120450, false, clientSendMs: 300000);
+            await p.Report(p.B, 120450, false, clientSendMs: 200000);
+            // The receive delay varies, the actual clock is consistently 500 ms behind.
+            p.Now += 2700;
+            await p.Report(p.A, 122450, false, clientSendMs: 302500);
+            Assert.Equal(1, p.A.Last.Rev);
+            p.Now += 2300;
+            await p.Report(p.A, 124950, false, clientSendMs: 305000);
+            Assert.Equal(2, p.A.Last.Rev);
+            Assert.Equal(124950, p.B.Last.AnchorMs);
+            Assert.Equal(p.Now - 450, p.B.Last.AnchorServerMs);
+            Assert.Equal(125400, p.Sync.Describe(p.Room.Id).PositionMs);
+        }
+
+        [Theory]
+        [InlineData(150, -150, 2)]
+        [InlineData(-150, 150, 2)]
+        [InlineData(150, -100, 1)]
+        [InlineData(150, 150, 1)]
+        public async Task OppositeClockErrorsAreMeasuredBetweenTheTwoPlayers(int host, int peer, long revision)
+        {
+            using var p = new Pair();
+            await p.Join(false);
+            p.Now += 300;
+            await p.Report(p.A, 120150 + host, false, clientSendMs: 900000);
+            await p.Report(p.B, 120150 + peer, false, clientSendMs: 400000);
+            for (int n = 1; n <= 2; n++)
+            {
+                p.Now += 2500;
+                await p.Report(p.B, 120150 + peer + 2500 * n, false, clientSendMs: 400000 + 2500 * n);
+                await p.Report(p.A, 120150 + host + 2500 * n, false, clientSendMs: 900000 + 2500 * n);
+                if (n == 1) Assert.Equal(1, p.A.Last.Rev);
+            }
+            Assert.Equal(revision, p.A.Last.Rev);
+            Assert.Equal(125300 + (revision == 2 ? host : 0), p.Sync.Describe(p.Room.Id).PositionMs);
+        }
+
+        [Fact]
+        public async Task ATemporaryLossOfReadinessBreaksTheCalibrationSequence()
+        {
+            using var p = new Pair();
+            await p.Join(false);
+            await p.Report(p.A, 120000, false);
+            await p.Report(p.B, 120000, false);
+            p.Now += 2500;
+            await p.Report(p.A, 122100, false);
+            p.Now += 1000;
+            await p.Report(p.A, 0, false, phase: "seeking");
+            p.Now += 1500;
+            await p.Report(p.A, 124600, false);
+            Assert.Equal(1, p.A.Last.Rev);
+            p.Now += 2500;
+            await p.Report(p.A, 127100, false);
+            Assert.Equal(2, p.A.Last.Rev);
+        }
+
+        [Fact]
+        public async Task ANewInvitationDiscardsThePreviousLinkTiming()
+        {
+            using var p = new Pair();
+            await p.Join(false);
+            p.Now += 200;
+            await p.Report(p.A, 120100, false, clientSendMs: 100000);
+            await p.Report(p.B, 120100, false, clientSendMs: 100000);
+            string old = p.A.Last.Epoch;
+            p.Rooms.LeaveParticipant(p.Room.Id, p.A.UserId);
+            p.Rooms.SetParticipantJoined(p.Room.Id, p.A.UserId, true);
+            await p.Sync.FlushAsync();
+            await p.Report(p.A, 60000, false);
+            await p.Report(p.B, 60000, false);
+            Assert.NotEqual(old, p.A.Last.Epoch);
+            p.Now += 800;
+            await p.Report(p.A, 60400, false, clientSendMs: 100500);
+            await p.Report(p.B, 60400, false, clientSendMs: 100500);
+            Assert.All(p.Sync.Describe(p.Room.Id).Members, m =>
+            {
+                Assert.Equal(400, m.SampleAgeMs);
+                Assert.Equal(0, m.DriftMs);
+            });
+        }
+
+        [Theory]
+        [InlineData(-1L)]
+        [InlineData(long.MaxValue)]
+        public async Task InvalidClientTimesCannotChangeTheAnchorOrTheLease(long timestamp)
+        {
+            using var p = new Pair();
+            await p.Join(false);
+            await p.Report(p.A, 120000, false);
+            await p.Report(p.B, 120000, false);
+            for (int i = 1; i <= 3; i++)
+            {
+                p.Now += 2500;
+                await p.Report(p.A, 119500 + 2500 * i, false, clientSendMs: timestamp);
+                await p.Report(p.B, 120000 + 2500 * i, false);
+            }
+            Assert.Equal(1, p.B.Last.Rev);
+            p.Now += 15000;
+            p.Sync.Sweep();
+            await p.Sync.FlushAsync();
+            Assert.Equal("lease_expired", p.A.Last.Reason);
         }
 
         [Fact]

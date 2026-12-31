@@ -63,6 +63,7 @@ namespace Emby.Plugins.WatchTogether
                         (!_active.TryGetValue(data.RoomId, out var current) || data.Epoch != current.Epoch ||
                          !ValidRoom(current.Room) || !_rooms.IsCurrentRoom(current.Room))) continue;
                     data.ServerSendMs = _now();
+                    if (data.Rev > 0) m.Clock?.Sent(data.Rev, data.ServerSendMs);
                 }
                 try
                 {

@@ -34,6 +34,7 @@ namespace Emby.Plugins.WatchTogether
         public bool Buffering { get; set; }
         public double BaseRate { get; set; } = 1;
         public bool CanSetRate { get; set; }
+        public long? ClientSendMs { get; set; }
         public long SampleAgeMs { get; set; }
     }
 
