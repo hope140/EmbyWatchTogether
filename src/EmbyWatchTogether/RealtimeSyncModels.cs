@@ -37,6 +37,15 @@ namespace Emby.Plugins.WatchTogether
         public long SampleAgeMs { get; set; }
     }
 
+    // Internal join keys for the admin preview. Never serialize this object.
+    internal sealed class RealtimeCardSample
+    {
+        public string ItemId, MediaSourceId, DeviceId, SessionId;
+        public bool PrimaryPaused, OtherPaused;
+        public long PositionMs;
+        public int ValidForMs;
+    }
+
     public sealed class RealtimeSummary
     {
         public long Rev { get; set; }

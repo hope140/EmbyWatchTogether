@@ -62,6 +62,93 @@ namespace Emby.Plugins.WatchTogether.Tests
             Assert.Equal(mine.Id, GetString(((System.Collections.IEnumerable)Rooms(admin, "mine")).Cast<object>().Single(), "RoomId"));
         }
 
+        private static object ReadAdminCard(Plugin plugin, string roomId)
+        {
+            var admin = NewService(Guid.NewGuid().ToString("N"), true);
+            var response = WithPlugin(plugin, () => admin.Get(new GetRoomsRequest { Scope = "all", IncludePlayback = true }));
+            var row = GetRoomResponse(response, roomId);
+            return row.GetType().GetProperty("Playback").GetValue(row);
+        }
+
+        [Fact]
+        public async Task RealtimeAdminPreviewShowsIndependentPausesAndVerifiedPrimaryProgress()
+        {
+            using var pair = new RealtimeSyncCoordinatorTests.Pair();
+            var sessions = new Mock<ISessionManager>();
+            var primary = NewSession(sessions, "a", pair.A.UserId, "ep1");
+            primary.DeviceId = pair.A.DeviceId;
+            primary.LastActivityDate = DateTime.UtcNow;
+            primary.NowPlayingItem.RunTimeTicks = 200 * SessionSnapshot.TicksPerSecond;
+            primary.PlayState.MediaSourceId = "ms1";
+            sessions.SetupGet(sm => sm.Sessions).Returns(new[] { primary });
+            using var bridge = new SessionBridge(sessions.Object);
+            var plugin = NewPlugin(pair.Rooms, bridge, null, "srv");
+            plugin.RealtimeSync = pair.Sync;
+            object Card() => ReadAdminCard(plugin, pair.Room.Id);
+            await pair.Join(false);
+            await pair.Report(pair.A, 120000, false);
+            await pair.Report(pair.B, 120000, false, true);
+            await pair.Report(pair.A, 120000, true);
+            Assert.Equal("buffering", pair.A.Last.Hold);
+            var member = NewService(pair.B.UserId);
+            WithPlugin(plugin, () => member.Get(new GetRoomsRequest { Scope = "mine" }));
+            Assert.Throws<UnauthorizedAccessException>(() => WithPlugin(plugin, () =>
+                member.Get(new GetRoomsRequest { Scope = "all", IncludePlayback = true })));
+            sessions.VerifyGet(sm => sm.Sessions, Times.Never);
+            var card = Card();
+            Assert.Equal("ep1", GetString(card, "ItemId"));
+            Assert.True(GetBoolean(card, "PrimaryPaused"));
+            Assert.False(GetBoolean(card, "OtherPaused"));
+            Assert.Equal(60, card.GetType().GetProperty("Percent").GetValue(card));
+            sessions.VerifyGet(sm => sm.Sessions, Times.Once);
+            Assert.Equal(new[] { "ItemId", "OtherPaused", "Percent", "PrimaryPaused", "ValidForMs" },
+                card.GetType().GetProperties().Select(p => p.Name).OrderBy(x => x));
+            primary.DeviceId = "another";
+            Assert.Null(card.GetType().GetProperty("Percent").GetValue(Card()));
+            primary.DeviceId = "a";
+            primary.Id = "another-session";
+            Assert.Null(card.GetType().GetProperty("Percent").GetValue(Card()));
+            primary.Id = "a";
+            primary.PlayState.MediaSourceId = "another-cut";
+            Assert.Null(card.GetType().GetProperty("Percent").GetValue(Card()));
+            primary.PlayState.MediaSourceId = "ms1";
+            primary.LastActivityDate = DateTime.UtcNow.AddMinutes(-2);
+            Assert.Null(card.GetType().GetProperty("Percent").GetValue(Card()));
+            primary.LastActivityDate = DateTime.UtcNow;
+            primary.NowPlayingItem.RunTimeTicks = 0;
+            Assert.Null(card.GetType().GetProperty("Percent").GetValue(Card()));
+            primary.NowPlayingItem.RunTimeTicks = 200 * SessionSnapshot.TicksPerSecond;
+            sessions.SetupGet(sm => sm.Sessions).Returns(new[] { primary, primary });
+            Assert.Null(card.GetType().GetProperty("Percent").GetValue(Card()));
+            sessions.SetupGet(sm => sm.Sessions).Throws(new InvalidOperationException());
+            Assert.Null(card.GetType().GetProperty("Percent").GetValue(Card()));
+            pair.Now += 9800;
+            Assert.Equal(200, card.GetType().GetProperty("ValidForMs").GetValue(Card()));
+            pair.Now += 200;
+            Assert.Null(Card());
+        }
+
+        [Fact]
+        public async Task RealtimePreviewWaitsForBothPlayersToConfirmTheSelectedEpisode()
+        {
+            using var pair = new RealtimeSyncCoordinatorTests.Pair();
+            var plugin = NewPlugin(pair.Rooms, null, null, "srv");
+            plugin.RealtimeSync = pair.Sync;
+            object Card() => ReadAdminCard(plugin, pair.Room.Id);
+            await pair.Join();
+            Assert.Null(Card());
+            await pair.Report(pair.A, 120000, true);
+            await pair.Report(pair.B, 120000, true);
+            Assert.Equal("ep1", GetString(Card(), "ItemId"));
+            await pair.Intent(pair.A, "select", item: "ep2");
+            await pair.Report(pair.A, 0, true);
+            Assert.Null(Card());
+            await pair.Report(pair.B, 0, true);
+            Assert.Equal("ep2", GetString(Card(), "ItemId"));
+            SetPluginProperty(plugin, "ServerId", "other");
+            Assert.Null(Card());
+        }
+
         [Fact]
         public void AdminCardPlaybackUsesTheSelectedPairAndRejectsUnverifiedSamples()
         {

@@ -5,6 +5,7 @@ using System.Threading;
 using MediaBrowser.Common.Extensions;
 using MediaBrowser.Controller.Api;
 using MediaBrowser.Controller.Net;
+using MediaBrowser.Controller.Session;
 using MediaBrowser.Model.Services;
 
 namespace Emby.Plugins.WatchTogether
@@ -163,7 +164,13 @@ namespace Emby.Plugins.WatchTogether
             if (cards && (!admin || scope != "all"))
                 throw new UnauthorizedAccessException("administrator overview required");
             bool mine = scope == "mine" || !admin;
-            return plugin.Rooms.ListRooms().Select(r =>
+            var rooms = plugin.Rooms.ListRooms();
+            var sync = plugin.RealtimeSync;
+            // One optional, read-only host query outside room locks. Playback
+            // positions and pause state still come from the two bound devices.
+            var sessions = cards && sync?.ActiveRealtimeRoomCount > 0
+                ? CardSessions(plugin.Bridge, rooms) : null;
+            return rooms.Select(r =>
             {
                 if (mine && !r.HasParticipant(currentUserId)) return null;
                 // Read the selected pair and the room phase from the same engine cycle.
@@ -175,7 +182,7 @@ namespace Emby.Plugins.WatchTogether
                 var statusReason = GetStatusReason(plugin, r, runtime, state, error);
                 return new
                 {
-                    Playback = cards ? CardPlayback(r, runtime, statusReason, plugin.RealtimeSync?.Describe(r.Id)) : null,
+                    Playback = cards ? CardPlayback(r, runtime, statusReason, sync?.ReadCardSample(r), sessions) : null,
                     RoomId = r.Id,
                     Name = r.Name,
                     State = state.ToString(),
@@ -196,12 +203,57 @@ namespace Emby.Plugins.WatchTogether
             }).Where(x => x != null).ToList();
         }
 
-        private static object CardPlayback(Room room, RoomRuntime runtime, string reason, RealtimeSummary realtime)
+        private static ILookup<string, SessionInfo> CardSessions(SessionBridge bridge, IReadOnlyList<Room> rooms)
         {
-            if (realtime != null && runtime.SyncItemId != null)
-                return new { ItemId = runtime.SyncItemId, PrimaryPaused = realtime.Intent == "pause" || realtime.Hold != "",
-                    OtherPaused = realtime.Intent == "pause" || realtime.Hold != "", Percent = (int?)null, ValidForMs = 2500 };
+            try
+            {
+                return bridge?.FindSessionsForUsers(rooms.Select(r => r.PrimaryUserId))
+                    .ToLookup(s => s.UserId, StringComparer.OrdinalIgnoreCase);
+            }
+            catch { return null; } // A missing duration only hides the percentage.
+        }
+
+        private static long? CardDuration(RealtimeCardSample sample, string user, ILookup<string, SessionInfo> sessions)
+        {
+            if (sessions == null) return null;
+            var oldest = DateTime.UtcNow.AddSeconds(-SessionSelector.StaleSessionTimeoutSeconds);
+            long? duration = null;
+            foreach (var s in sessions[user])
+            {
+                var item = s.NowPlayingItem;
+                var play = s.PlayState;
+                if (s.LastActivityDate < oldest || !string.Equals(s.UserId, user, StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(s.DeviceId, sample.DeviceId, StringComparison.OrdinalIgnoreCase) ||
+                    (!string.IsNullOrEmpty(sample.SessionId) && !string.Equals(s.Id, sample.SessionId, StringComparison.OrdinalIgnoreCase)) ||
+                    !string.Equals(item?.Id, sample.ItemId, StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(play?.MediaSourceId, sample.MediaSourceId, StringComparison.OrdinalIgnoreCase) ||
+                    !ReferenceEquals(play, s.PlayState) || !ReferenceEquals(item, s.NowPlayingItem)) continue;
+                if (duration.HasValue || !(item.RunTimeTicks > 0)) return null;
+                duration = item.RunTimeTicks;
+            }
+            return duration;
+        }
+
+        private static int? CardPercent(long position, long? duration) => duration > 0
+            ? (int?)Math.Round(100 * Math.Min(1d, position / (double)duration.Value), MidpointRounding.AwayFromZero)
+            : null;
+
+        private static object CardPlayback(Room room, RoomRuntime runtime, string reason, RealtimeCardSample realtime,
+            ILookup<string, SessionInfo> sessions)
+        {
             if (reason != "watching" && reason != "aligning") return null;
+            if (realtime != null)
+            {
+                if (!string.Equals(runtime.SyncItemId, realtime.ItemId, StringComparison.OrdinalIgnoreCase)) return null;
+                return new
+                {
+                    realtime.ItemId, realtime.PrimaryPaused, realtime.OtherPaused,
+                    Percent = CardPercent(realtime.PositionMs * TimeSpan.TicksPerMillisecond,
+                        CardDuration(realtime, room.PrimaryUserId, sessions)),
+                    realtime.ValidForMs
+                };
+            }
+            if (runtime.RealtimeSyncActive) return null;
             var pair = runtime.CommandSnapshots;
             if (pair == null || pair.Count != 2 || room.JoinedParticipantUserIds.Count != 2 ||
                 !RoomEligibility.IsPairEligible(pair) || string.IsNullOrEmpty(runtime.SyncItemId) ||
@@ -226,9 +278,7 @@ namespace Emby.Plugins.WatchTogether
                 ItemId = primary.ItemId,
                 PrimaryPaused = primary.IsPaused,
                 OtherPaused = other.IsPaused,
-                Percent = primary.HasPosition && primary.RunTimeTicks > 0
-                    ? (int?)Math.Round(100 * Math.Min(1d, primary.PositionTicks / (double)primary.RunTimeTicks),
-                        MidpointRounding.AwayFromZero) : null,
+                Percent = primary.HasPosition ? CardPercent(primary.PositionTicks, primary.RunTimeTicks) : null,
                 ValidForMs = Math.Max(0, (int)(expires - now).TotalMilliseconds),
             };
         }

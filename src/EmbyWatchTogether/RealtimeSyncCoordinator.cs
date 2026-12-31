@@ -421,6 +421,30 @@ namespace Emby.Plugins.WatchTogether
             }
         }
 
+        internal RealtimeCardSample ReadCardSample(Room room)
+        {
+            lock (_gate)
+            {
+                if (!_active.TryGetValue(room.Id, out var t) || room != t.Room || !ValidRoom(room)) return null;
+                var now = _now();
+                long validFor = 2500;
+                foreach (var m in t.Members)
+                {
+                    if (!t.IsCurrent(m) || m.AlignedMedia != t.MediaRev || m.Sample.Phase != "ready" ||
+                        !m.Sample.PositionMs.HasValue) return null;
+                    validFor = Math.Min(validFor, 10000 - (now - m.SampleAt));
+                }
+                if (validFor <= 0) return null;
+                return new RealtimeCardSample
+                {
+                    ItemId = t.Item, MediaSourceId = t.Source, DeviceId = t.Primary.Device,
+                    SessionId = t.Primary.Session, PositionMs = t.Primary.Sample.PositionMs.Value,
+                    PrimaryPaused = t.Primary.Sample.Paused, OtherPaused = t.Members[1].Sample.Paused,
+                    ValidForMs = (int)validFor
+                };
+            }
+        }
+
         internal RealtimeSummary Describe(string id)
         {
             lock (_gate)
