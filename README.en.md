@@ -11,7 +11,7 @@ Watch together with another person on the same Emby Server using separate accoun
 | Channel | Download | For whom |
 | --- | --- | --- |
 | Stable | [v1.8.1.0](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.0) · [notes](docs/releases/v1.8.1.0.md) | First installs and everyday use |
-| Beta | [v1.8.1.17](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.17) · [notes](docs/releases/v1.8.1.17.md) | Both players must support V2. Shared playback targets coordinate episode changes, slow seeks and buffering. |
+| Beta | [v1.8.1.18](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.18) · [notes](docs/releases/v1.8.1.18.md) | Both players must support V2. Improves timing on slow links, startup and stopping after episode changes. Fixes room progress and drift readings. |
 
 ## Install
 

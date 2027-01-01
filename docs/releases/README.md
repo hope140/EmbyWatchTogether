@@ -8,7 +8,7 @@
 
 ## 当前测试版
 
-- [v1.8.1.17 测试版说明](v1.8.1.17.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.17)。两端需支持 V2。统一房间目标与播放确认，改进缓冲等待和连续换集。
+- [v1.8.1.18 测试版说明](v1.8.1.18.md) · [GitHub Pre-release 下载页](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.18)。两端需支持 V2。改进慢网校时、起播和切集后停播，修复房间进度与偏差显示。
 
 ## 历史正式版
 
@@ -30,6 +30,7 @@
 
 ## 历史测试版
 
+- [v1.8.1.17](v1.8.1.17.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.17)。两端需支持 V2。统一房间目标与播放确认，改进缓冲等待和连续换集。
 - [v1.8.1.16](v1.8.1.16.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.16)。实时 WebSocket v1 协议新增可选 `startupPending` 起播就绪状态与 25 秒有界首帧回执窗口，配合 EmbyPCClient 修复主控暂停时被控端进房卡转圈的问题。
 - [v1.8.1.15](v1.8.1.15.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.15)。修复实时同步权威时钟推进、同账号多设备隔离、指令回执确认与重试、管理员控制冲突、一方退出暂停交接与多房间删房清理。
 - [v1.8.1.14](v1.8.1.14.md) · [下载](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.14)。为原生 WebSocket v1 实时同步通道补齐非阻塞多语言 Toast 提示（对齐、暂停/继续/跳转、缓冲等待与主控切集），复用原有通知开关与能力过滤。
