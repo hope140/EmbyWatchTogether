@@ -11,7 +11,7 @@
 | 通道 | 下载 | 适合谁 |
 | --- | --- | --- |
 | 正式版 | [v1.8.1.0](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.0) · [说明](docs/releases/v1.8.1.0.md) | 首次安装、日常使用 |
-| 测试版 | [v1.8.1.18](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.18) · [说明](docs/releases/v1.8.1.18.md) | 两端需支持 V2。改进慢网校时、起播和切集后停播，修复房间进度与偏差显示。 |
+| 测试版 | [v1.8.1.19](https://github.com/hope140/EmbyWatchTogether/releases/tag/v1.8.1.19) · [说明](docs/releases/v1.8.1.19.md) | 两端需支持 V2。修复 Emby Web 4.11 中创建房间时参与者和主用户下拉框变窄的问题。 |
 
 ## 安装
 

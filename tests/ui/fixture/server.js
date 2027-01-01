@@ -136,9 +136,12 @@ function page() {
     [data-select-host] .selectArrowContainer { position: absolute; right: .3em; pointer-events: none; }
     [data-select-host="legacy"] .selectArrowContainer { top: .1em; }
     [data-select-host="legacy"] .selectArrow { display: inline-block; margin-top: .35em; }
-    [data-select-host="modern"] .emby-select-wrapper { position: relative; height: 2.4em; }
-    [data-select-host="modern"] select { width: 100%; height: 100%; min-height: 0; }
-    [data-select-host="modern"] .selectArrowContainer { display: flex; top: .15em; bottom: .15em; right: .15em; align-items: center; }
+    [data-select-host] .emby-select-wrapper { position: relative; height: 2.4em; }
+    [data-select-host] .emby-select-wrapper select { height: 100%; min-height: 0; }
+    [data-select-host] .emby-select-wrapper .selectArrowContainer { display: flex; top: .15em; bottom: .15em; right: .15em; align-items: center; }
+    [data-select-host="web411"] .selectLabel { display: flex; flex-direction: row; }
+    [data-select-host="web411"] .selectLabelText { margin: 0; margin-inline-end: 1em; }
+    [data-select-host="web411"] .emby-select-wrapper { margin-inline-start: auto; flex-shrink: 0; max-width: 50%; }
     .emby-toggle-label { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--theme-text-color, #1e2933); cursor: pointer; }
     .emby-toggle-label input { position: absolute; opacity: 0; pointer-events: none; }
     .toggleLabel { flex: 1 1 auto; }
@@ -415,18 +418,18 @@ function page() {
     if (params.has('culture')) document.documentElement.setAttribute('data-culture', params.get('culture'));
     var page = document.querySelector('.wt-page');
     var selectHost = params.get('select_host');
-    if (selectHost === 'legacy' || selectHost === 'modern') {
+    if (selectHost === 'legacy' || selectHost === 'modern' || selectHost === 'web411') {
       host.setAttribute('data-select-host', selectHost);
       page.querySelectorAll('select[is="emby-select"]').forEach(function (select) {
         select.classList.add('emby-select');
-        var label = document.createElement('label');
+        var label = document.createElement(selectHost === 'legacy' ? 'label' : 'div');
         label.className = 'selectLabelText';
         label.textContent = select.getAttribute('label');
-        label.htmlFor = select.id;
         var arrow = document.createElement('div');
         arrow.className = 'selectArrowContainer';
         arrow.innerHTML = '<i class="selectArrow md-icon">&#xe313;</i>';
         if (selectHost === 'legacy') {
+          label.htmlFor = select.id;
           select.before(label);
           arrow.insertAdjacentHTML('afterbegin', '<div style="visibility:hidden">0</div>');
           select.parentElement.appendChild(arrow);

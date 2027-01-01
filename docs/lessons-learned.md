@@ -79,6 +79,7 @@
 
 ### 16. 原生主题、控件与反馈分层约束
 - **结论**：主题变量优先完整色并兼容 HSL 分量，禁止用 `prefers-color-scheme` 推断宿主主题或硬编码按钮/卡片底色；动态原生控件用 `classList.add` 保留构造器类；`emby-button` 显式 flex 居中并用 `raised raised-outline` 区分普通按钮；`emby-select` 沿用默认单选模式并兼容旧/新宿主箭头结构，`fillSelect` 仅在选项变化时重建；媒体容器使用可收缩宽度避免窄屏溢出。
+- **创建房间下拉框**：Emby Web 4.11.0.28 的 `emby-select_6.css` 将 `.selectLabel` 横向排列，`.emby-select-wrapper` 靠右且最大宽度为 50%。单改 `select` 宽度无法铺满所在栏。仅在 `#wtAdminSection` 内将标签和包装层上下排列，保留旧版同级箭头定位及设置页原生布局。
 - **反馈分层**：列表刷新错误、房间操作结果、宿主 toast（仅传固定可信文案，失败不重发业务请求）与配置保存三阶段（读取/提交/回读）各自独立，自动刷新不得覆盖创建成功或操作失败提示。保存前允许旧配置缺少可编辑字段或使用大小写不同的通道名。加载、提交前和回读都可能首次拿到轮询间隔。页面只记住它是否出现过，每次保存都使用服务端最新返回的有限正数，缺失或异常时不能提交或确认成功。空对象、无关数据和只有无效占位值的对象不能用来合并配置。保存后回读不完整时保留表单，回读完整但不一致时展示服务端实际值，两种情况都不提示保存成功。
 - **验证**：`tests/ui/specs/select-controls.spec.js`、`create-feedback.spec.js`、`rooms-feedback.spec.js`、`toast-form.spec.js`、`config-save-stages.spec.js`。
 

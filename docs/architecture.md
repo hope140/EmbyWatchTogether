@@ -43,7 +43,7 @@ Plugin ──> WatchTogetherEntryPoint ──> RoomManager ──> RoomStore (ro
 
 ## 嵌入式 UI
 
-- **页面与缓存键**：共享嵌入式 HTML/AMD 控制器拆分为房间、创建与邀请、设置、后台管理（仅管理员）四页，当前页面与控制器键为 `WatchTogetherRoomsV48`、`WatchTogetherInviteV48`、`WatchTogetherSettingsV48`、`WatchTogetherAdminV48` 与 `WatchTogetherNativeV48.js`（仅房间页注册到用户菜单；菜单名按服务器 `UICulture` 显示“同映”或“Watch Together”）。词典独立存放在 `translations.json`，构建时嵌入同一个 AMD 控制器。修改页面、脚本或词典时同步递增这些键。
+- **页面与缓存键**：共享嵌入式 HTML/AMD 控制器拆分为房间、创建与邀请、设置、后台管理（仅管理员）四页，当前页面与控制器键为 `WatchTogetherRoomsV49`、`WatchTogetherInviteV49`、`WatchTogetherSettingsV49`、`WatchTogetherAdminV49` 与 `WatchTogetherNativeV49.js`（仅房间页注册到用户菜单；菜单名按服务器 `UICulture` 显示“同映”或“Watch Together”）。词典独立存放在 `translations.json`，构建时嵌入同一个 AMD 控制器。修改页面、脚本或词典时同步递增这些键。
 - **权限与生命周期**：页面通过 `getCurrentUser({ enableCache: false })` 核对当前用户 ID 与 `Policy.IsAdministrator` 后再注册 `mainTabsManager` 标签；角色读取失败不授予管理权限，仅管理员请求 `/WatchTogether/Users` 与 `/WatchTogether/GitHubToken`（Token 不回显，离页清空敏感输入）。所有异步回写、确认对话框、图片事件和离页清理均绑定页面代次、账号与服务器身份；清理时同步恢复静态操作按钮状态。
 - **布局与控件**：沿用宿主 `readOnlyContent auto-center` 侧栏对齐，在插件作用域扩展至最大 1180px，窄屏堆叠单列；表单控件使用宿主原生 `emby-input`、`emby-select`（4 个单选控件）、`emby-checkbox`、`emby-button`（保留动态构造类，显式 flex 居中，普通操作 `raised raised-outline`，主操作 `raised button-submit`）。
 - **轮询、媒体与反馈**：房间页请求 `Scope=mine`，后台页请求 `Scope=all&IncludePlayback=true`，前台每秒轮询、后台暂停并按路径去重。房间片名与背景图在严格状态/成员/同 Item 校验及 10 秒新鲜度内通过当前用户 `getItem` 与同源 `getImageUrl` 读取；头像仅取当前房间两名成员并经同源 `getUserImageUrl` 加载，失败回退首字并在代次内抑制重试。片名与图片地址不进入诊断导出。创建结果、列表刷新错误与配置保存三阶段（读取/提交/回读）分别独立反馈。设置页允许修正旧配置。保存前重新读取配置，只覆盖三个开关与更新通道，回读时四项类型和值均匹配才提示成功。页面一旦读到有效的轮询间隔，后续配置响应都须包含该字段且为有限正数。

@@ -3,7 +3,7 @@
      data-horizontal="false"
      data-forcescrollbar="true"
      data-centerfocus="true"
-     data-controller="__plugin/WatchTogetherNativeV48.js"
+     data-controller="__plugin/WatchTogetherNativeV49.js"
      data-require="emby-input,emby-select,emby-checkbox,emby-button">
     <style>
         .wt-page {
@@ -46,9 +46,8 @@
         .wt-formGrid > div { min-width: 0; }
         .wt-fieldWide { grid-column: 1 / -1; }
         .wt-page .inputContainer, .wt-page .selectContainer { margin-top: 1.25em; }
-        /* Legacy Theater places its arrow beside the label and select; newer
-           Web wraps the select. Share the legacy control row without moving
-           the newer host's wrapper or drawing a second arrow. */
+        /* Legacy Theater renders the label, select and arrow as siblings.
+           Keep the arrow on the control row when the label wraps. */
         .wt-page .wt-selectField { display: grid; grid-template-columns: minmax(0, 1fr); }
         .wt-page .wt-selectField > .selectLabelText { grid-row: 1; grid-column: 1; }
         .wt-page .wt-selectField > select { grid-row: 2; grid-column: 1; min-width: 0; }
@@ -57,6 +56,11 @@
         .wt-page .wt-selectField > .selectArrowContainer { position: static; grid-row: 2; grid-column: 1; align-self: center; justify-self: end; margin-inline-end: .3em; }
         .wt-page .wt-selectField > .selectArrowContainer > div:first-child { display: none; }
         .wt-page .wt-selectField > .selectArrowContainer .selectArrow { margin-top: 0; }
+        /* Emby Web 4.11 puts the wrapper beside its label and caps it at 50%.
+           Stack only the room form's wrapped selects, keeping the native arrow. */
+        .wt-page #wtAdminSection .wt-selectField > .selectLabel { display: flex; flex-direction: column; min-width: 0; }
+        .wt-page #wtAdminSection .selectLabel > .selectLabelText { margin: 0 0 .15em; }
+        .wt-page #wtAdminSection .selectLabel > .emby-select-wrapper { width: 100%; max-width: 100%; margin-inline-start: 0; }
         .wt-formActions { display: flex; flex-wrap: wrap; align-items: center; gap: .75em; margin-top: 1.25em; }
         .wt-formHint { margin: 0; overflow-wrap: anywhere; }
         .wt-formHint:empty { display: none; }

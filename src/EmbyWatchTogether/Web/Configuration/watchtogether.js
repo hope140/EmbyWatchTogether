@@ -1466,10 +1466,10 @@ define(['baseView', 'dom', 'loading', 'globalize', 'emby-input', 'emby-select', 
     }
 
     var routePageNames = {
-        rooms: 'WatchTogetherRoomsV48',
-        invite: 'WatchTogetherInviteV48',
-        settings: 'WatchTogetherSettingsV48',
-        admin: 'WatchTogetherAdminV48'
+        rooms: 'WatchTogetherRoomsV49',
+        invite: 'WatchTogetherInviteV49',
+        settings: 'WatchTogetherSettingsV49',
+        admin: 'WatchTogetherAdminV49'
     };
 
     function currentRoute(page) {
